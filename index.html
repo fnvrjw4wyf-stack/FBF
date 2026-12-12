@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FBF Panel</title>
+<meta name="claude:search" content="Fernsteuerung für ein Übungs-Feuerwehrbedienfeld über MQTT. Man sieht das Bedienfeld mit LEDs, Tasten und LCD als Grafik, löst Melderalarme aus, setzt Störungen und Abschaltungen und steuert Sirenen und Lichter. Rot-dunkles Leitstellen-Design, ähnlich einer Brandmeldezentralen-Simulation. Mit Melderliste, Übungsabläufen, Einstellungen und Entwicklermenü.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FBF Panel">
+<meta name="theme-color" content="#161615">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f1f1ee,#161615);--ink:light-dark(#141413,#f2f2ee);--mut:light-dark(#666660,#9b9b94);--tile:light-dark(#fff,#232321);--line:light-dark(#d9d9d4,#34342f);--field:light-dark(#f1f1ee,#2c2c29);--sheet:light-dark(#fff,#20201e);--red:#d0021b;--redInk:#fff;--yel:#f5b700;--grn:#1fae4b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",-apple-system,system-ui,sans-serif;overflow-x:clip;min-height:100vh;-webkit-user-select:none;user-select:none}
+button,input,select,textarea{font:inherit;color:inherit}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left));background:color-mix(in srgb,var(--bg) 85%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.hb{width:44px;height:44px;flex:none;border-radius:14px;border:1px solid var(--line);background:var(--tile);display:grid;place-items:center;cursor:pointer}
+.hb.off{visibility:hidden}
+.tt{flex:1}
+#crumb{font-size:12.5px;color:var(--mut);line-height:1.2}
+#title{margin:0;font-size:clamp(22px,5.6vw,30px);line-height:1.08;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stat{display:flex;flex-direction:column;gap:3px;justify-content:center;height:44px;padding:0 11px;border-radius:14px;border:1px solid var(--line);background:var(--tile);font-size:11.5px;font-weight:700;cursor:pointer;flex:none;line-height:1}
+#stat span{display:flex;align-items:center;gap:6px}
+.d{width:8px;height:8px;border-radius:50%;background:#8a8a84;flex:none}
+.d.ok{background:var(--grn)}.d.busy{background:var(--yel);animation:bl 1s infinite}.d.err{background:var(--red)}.d.demo{background:#5b8def}
+@keyframes bl{50%{opacity:.25}}
+main{max-width:980px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 110px) max(14px,env(safe-area-inset-left))}
+h2{font-size:15px;margin:22px 2px 8px;color:var(--mut);font-weight:700}
+.card{background:var(--tile);border:1px solid var(--line);border-radius:20px;padding:14px 16px}
+.hint{font-size:13.5px;color:var(--mut);margin:6px 2px 10px}
+.btn{min-height:46px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--field);font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.red{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.sm{min-height:38px;padding:0 12px;border-radius:12px;font-size:14px}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:focus-visible,.hb:focus-visible,.tile:focus-visible,.chip:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.row{display:flex;align-items:center;gap:10px}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}
+.grow{flex:1}
+.fl{display:block;margin-bottom:12px}
+.fl>span{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.fl input,.fl select,.fl textarea{width:100%;font-size:16px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--field);outline:none;-webkit-user-select:text;user-select:text}
+.fl input:focus,.fl select:focus,.fl textarea:focus{border-color:var(--ink)}
+.fl textarea{font:13px/1.45 ui-monospace,Menlo,monospace;min-height:150px;resize:vertical}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.ck input{width:22px;height:22px;accent-color:var(--red)}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:16px;font-size:14px;font-weight:600;opacity:0;transition:.25s;z-index:60;max-width:calc(100% - 32px);pointer-events:none;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+<header>
+  <button class="hb off" id="back" data-a="back" aria-label="Zurück"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="tt"><div id="crumb">Übungs-Feuerwehrbedienfeld</div><h1 id="title">FBF Panel</h1></div>
+  <button id="stat" data-a="nav" data-v="set" aria-label="Verbindung"><span><i class="d" id="dSrv"></i><b id="tSrv">Demo</b></span><span><i class="d" id="dFbf"></i>FBF</span></button>
+</header>
+
+<style>
+/* Startseite */
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:6px}
+.sum div{border-radius:18px;padding:12px 14px;background:var(--tile);border:1px solid var(--line)}
+.sum b{display:block;font-size:30px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.sum span{font-size:13px;color:var(--mut)}
+.sum .on{background:var(--red);border-color:var(--red);color:#fff}.sum .on span{color:#ffd6db}
+.sum .yo{background:var(--yel);border-color:var(--yel);color:#141413}.sum .yo span{color:#4a3b00}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:640px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tile{--c:#5b8def;position:relative;min-height:128px;border-radius:24px;padding:16px;background:var(--tile);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;transition:transform .12s}
+.tile:active{transform:scale(.97)}
+.tile .ic{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+.tile b{font-size:17px;line-height:1.2;display:block}
+.tile small{font-size:13px;color:var(--mut)}
+.tile.big{grid-column:1/-1;flex-direction:row;align-items:center;min-height:0;background:linear-gradient(120deg,color-mix(in srgb,var(--red) 22%,var(--tile)),var(--tile) 70%)}
+.tile.big .ic{width:56px;height:56px}
+.badge{position:absolute;top:12px;right:12px;min-width:26px;height:26px;padding:0 8px;border-radius:13px;background:var(--red);color:#fff;font-size:13px;font-weight:800;display:grid;place-items:center}
+.badge.y{background:var(--yel);color:#141413}
+.banner{border-radius:18px;padding:14px 16px;margin-bottom:12px;display:flex;align-items:center;gap:12px;font-weight:600}
+.banner.alarm{background:var(--red);color:#fff;animation:pu 1.6s infinite}
+.banner.info{background:color-mix(in srgb,#5b8def 16%,var(--tile));border:1px solid color-mix(in srgb,#5b8def 35%,transparent)}
+.banner.warn{background:color-mix(in srgb,var(--yel) 25%,var(--tile));border:1px solid color-mix(in srgb,var(--yel) 50%,transparent)}
+@keyframes pu{50%{filter:brightness(1.18)}}
+</style>
+
+<style>
+/* FBF-Grafik */
+.fbfw{display:flex;justify-content:center}
+.fbf{width:100%;max-width:440px;background:linear-gradient(160deg,#e3161f,#b30f17);border-radius:10px;padding:26px 22px 22px;box-shadow:0 10px 30px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.15);position:relative;color:#111;font-family:Arial,"Helvetica Neue",sans-serif}
+.fbf .lock{position:absolute;left:8px;top:57%;width:9px;height:14px;border-radius:5px 5px 2px 2px;background:#111}
+.fp{background:#eceeed;border:3px solid #9a9c9b;border-radius:7px;padding:10px 10px 12px;box-shadow:inset 0 1px 3px rgba(0,0,0,.2)}
+.fp h3{margin:2px 0 8px;font-size:clamp(17px,5.4vw,23px);font-weight:700;letter-spacing:-.02em;text-align:center;color:#111;transform:scaleY(1.15)}
+.fg{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid #444;border-bottom:2px solid #444}
+.fc{border-bottom:2px solid #444;min-height:58px;display:flex;align-items:center;padding:6px 8px;font-size:13px;line-height:1.2;gap:8px}
+.fc:nth-child(odd){border-right:2px solid #444}
+.fc.last{border-bottom:0}
+.fc.split{flex-direction:column;align-items:stretch;padding:0;gap:0}
+.fc.split>div{flex:1;display:flex;align-items:center;gap:8px;padding:5px 8px}
+.fc.split>div+div{border-top:2px solid #444}
+.led{width:14px;height:14px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 35%,#666,#222);box-shadow:inset 0 0 0 1px #000}
+.led.on{background:radial-gradient(circle at 35% 35%,#fff,var(--lc) 45%);box-shadow:0 0 10px 2px var(--lc)}
+.led.blink{background:radial-gradient(circle at 35% 35%,#fff,var(--lc) 45%);box-shadow:0 0 10px 2px var(--lc);animation:lb .8s steps(1) infinite}
+@keyframes lb{50%{background:radial-gradient(circle at 35% 35%,#666,#222);box-shadow:inset 0 0 0 1px #000}}
+.fc .t{flex:1}
+.kb{width:42px;height:42px;flex:none;border-radius:4px;background:linear-gradient(145deg,#2b2b2b,#050505);border:0;box-shadow:0 2px 0 #000,inset 0 1px 0 rgba(255,255,255,.12);cursor:pointer}
+.kb:active{transform:translateY(2px);box-shadow:0 0 0 #000}
+.kb.cov{outline:2px solid rgba(160,190,210,.8);outline-offset:3px;border-radius:5px}
+.lcdb{margin:12px 6px 0;border:2px solid #333;border-radius:6px;padding:8px 10px 12px;text-align:center}
+.lcdb small{font-size:11px;display:block;margin-bottom:5px}
+.lcd{background:linear-gradient(#a7c14a,#93ad38);border:5px solid #1c1c1c;border-radius:3px;padding:6px 6px;font:700 clamp(13px,4.4vw,18px)/1.25 "DejaVu Sans Mono",ui-monospace,Menlo,Consolas,monospace;color:#1d2a05;letter-spacing:.04em;white-space:pre;text-align:left;overflow:hidden;box-shadow:inset 0 0 8px rgba(0,0,0,.35)}
+.fk{display:flex;justify-content:center;gap:10px;margin-top:14px}
+.fk button{min-width:76px;height:34px;border-radius:9px;border:0;font:600 15px Arial,sans-serif;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.fk button:active{transform:translateY(2px);box-shadow:none}
+.fk .sc{background:#b3121b;color:#fff}.fk .ye{background:#f1b31c;color:#111}
+.txt{display:flex;justify-content:flex-end;padding-right:22px;margin-top:2px}
+.txt span{border:1.5px solid #444;border-top:0;width:150px;text-align:center;font-size:10px;padding-top:0;height:9px;line-height:16px}
+.mlist{display:flex;flex-direction:column;gap:6px}
+.mi{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--tile);border:1px solid var(--line)}
+.mi .tg{flex:none;min-width:34px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12.5px;font-weight:800;color:#fff;background:var(--red)}
+.mi .tg.st{background:var(--yel);color:#141413}.mi .tg.ab{background:#7a7a72}
+.mi b{font-variant-numeric:tabular-nums}
+.mi small{color:var(--mut);font-size:13px;display:block;line-height:1.25}
+</style>
+
+<style>
+/* Alarm, Melder, Listen */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.grp{margin:12px 2px 6px;font-size:13px;font-weight:700;color:var(--mut)}
+.chip{min-height:44px;padding:6px 12px;border-radius:14px;border:1.5px solid var(--line);background:var(--tile);cursor:pointer;text-align:left;display:flex;flex-direction:column;justify-content:center;line-height:1.15}
+.chip b{font-size:15px;font-variant-numeric:tabular-nums}
+.chip small{font-size:12px;color:var(--mut);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.sel{background:var(--red);border-color:var(--red);color:#fff}.chip.sel small{color:#ffd6db}
+.chip.dis{opacity:.45;cursor:not-allowed;text-decoration:line-through}
+.chip.act{border-color:var(--red);border-style:dashed}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:15;padding:10px max(14px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(14px,env(safe-area-inset-left));background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+.bar>div{max-width:980px;margin:0 auto;display:flex;gap:10px}
+.bar .btn{flex:1;min-height:54px;font-size:17px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:16px;background:var(--field);margin-bottom:12px}
+.seg button{min-height:44px;border:0;border-radius:12px;background:transparent;font-weight:700;cursor:pointer}
+.seg button.on{background:var(--tile);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.li:last-child{border-bottom:0}
+.li .grow b{display:block;font-variant-numeric:tabular-nums}
+.li .grow small{color:var(--mut);font-size:13px}
+.list{background:var(--tile);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.empty{padding:18px;text-align:center;color:var(--mut);font-size:14px}
+.sw{width:56px;height:34px;border-radius:17px;border:0;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.sw.on{background:var(--grn)}.sw.on::after{transform:translateX(22px)}
+pre.log{font:12px/1.5 ui-monospace,Menlo,monospace;background:var(--field);border-radius:14px;padding:10px 12px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;-webkit-user-select:text;user-select:text}
+.run{border-radius:18px;padding:14px 16px;background:color-mix(in srgb,#5b8def 16%,var(--tile));border:1px solid color-mix(in srgb,#5b8def 40%,transparent);margin-bottom:12px}
+.prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}
+.prog i{display:block;height:100%;background:#5b8def}
+table.top{width:100%;border-collapse:collapse;font-size:13.5px}
+table.top td{padding:5px 4px;vertical-align:middle;border-bottom:1px solid var(--line)}
+table.top td:first-child{width:46%;color:var(--mut)}
+table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--field);-webkit-user-select:text;user-select:text}
+</style>
+
+<style>
+.bd{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.bd.open{opacity:1;pointer-events:auto}
+.sh{width:100%;max-width:620px;max-height:90vh;overflow:auto;background:var(--sheet);border-radius:26px 26px 0 0;padding:8px 18px calc(env(safe-area-inset-bottom) + 20px);transform:translateY(30px);transition:transform .25s}
+.bd.open .sh{transform:none}
+@media(min-width:700px){.bd{align-items:center}.sh{border-radius:26px;max-height:85vh}}
+.gr{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 12px}
+.sh h2{margin:0 0 12px;font-size:23px;color:var(--ink);line-height:1.15}
+.bt{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.bt .btn{flex:1 1 auto}
+#cf{z-index:40}#cf .sh{max-width:440px}
+#cfT{font-size:19px}
+</style>
+<main id="view"></main>
+<div class="bd" id="bd"><div class="sh" id="sh"></div></div>
+<div class="bd" id="cf"><div class="sh"><div class="gr"></div><h2 id="cfT"></h2><p class="hint" id="cfS"></p><div class="bt"><button class="btn" id="cfN">Abbrechen</button><button class="btn pri" id="cfY">OK</button></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+{
+const VERSION='1.0.0';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const p2=n=>String(n).padStart(2,'0');
+const LS={conn:'fbf.conn',top:'fbf.topics',pay:'fbf.payloads',mel:'fbf.melder',sz:'fbf.ablaeufe',per:'fbf.peripherie',theme:'fbf.theme',pw:'fbf.devpw',sim:'fbf.simnet'};
+const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+
+/* ---------- Topics (Schema: Bereich/Seite/Funktion) ---------- */
+const T0={
+ led_be:'l/h/be',led_al:'l/h/al',led_sa:'l/h/sa',led_bf:'l/h/bf',led_la:'l/h/la',
+ btn_sr:'b/h/sr',btn_ak:'b/h/ak',btn_l:'b/h/l',btn_r:'b/h/r',btn_s:'b/h/s',btn_ab:'b/h/ab',btn_st:'b/h/st',
+ lcd1:'st/h/z1',lcd2:'st/h/z2',
+ a_m:'cmd/a/m',a_list:'st/a/l',a_la:'cmd/a/la',
+ ab_on:'cmd/ab/ein',ab_off:'cmd/ab/aus',ab_list:'st/ab/l',
+ s_on:'cmd/s/ein',s_off:'cmd/s/aus',s_list:'st/s/l',
+ p_cmd:'cmd/st/{id}',p_st:'st/st/{id}',
+ e_wlan:'cmd/e/wlan',e_rb:'cmd/e/rb',e_on:'st/e/on',e_ip:'st/e/ip',e_ssid:'st/e/ssid',
+ cfg_m:'cfg/m',cfg_sz:'cfg/sz',cfg_p:'cfg/p'
+};
+const TL={
+ led_be:'LED Betrieb',led_al:'LED Alarm',led_sa:'LED Störung, Abschaltung',led_bf:'LED Brandfallsteuerung',led_la:'LED Löschanlage',
+ btn_sr:'Taste Rückstellung Sirenen',btn_ak:'Taste Akustik BMZ aus',btn_l:'Taste Lampentest',btn_r:'Taste Rückstellung BMZ',btn_s:'Taste Scroll',btn_ab:'Taste Absch',btn_st:'Taste Stör',
+ lcd1:'LCD Zeile 1',lcd2:'LCD Zeile 2',
+ a_m:'Melder auslösen',a_list:'Liste Alarme',a_la:'Löschanlage auslösen',
+ ab_on:'Abschaltung setzen',ab_off:'Abschaltung aufheben',ab_list:'Liste Abschaltungen',
+ s_on:'Störung setzen',s_off:'Störung aufheben',s_list:'Liste Störungen',
+ p_cmd:'Peripherie schalten',p_st:'Peripherie Zustand',
+ e_wlan:'WLAN an Pi senden',e_rb:'Pi neu starten',e_on:'Pi online',e_ip:'Pi IP-Adresse',e_ssid:'Pi WLAN-Name',
+ cfg_m:'Gespeicherte Melderliste',cfg_sz:'Gespeicherte Übungsabläufe',cfg_p:'Gespeicherte Peripherie'
+};
+const P0={press:'1',on:'1',off:'0',blink:'2'};
+let T=Object.assign({},T0,load(LS.top,{})),P=Object.assign({},P0,load(LS.pay,{}));
+
+const SAMPLE_M=[{g:'1001',m:'01',n:'Eingang EG'},{g:'1001',m:'02',n:'Stiegenhaus EG'},{g:'1002',m:'01',n:'Küche 1. OG'},{g:'1002',m:'02',n:'Büro 1. OG'},{g:'1007',m:'03',n:'Lager Keller'},{g:'1007',m:'04',n:'Technikraum'},{g:'2001',m:'01',n:'Handmelder Ausgang'}];
+const SAMPLE_SZ=[{id:'a1',name:'Brand Lager mit Ausbreitung',steps:[{d:0,m:'1007/03'},{d:60,m:'1007/04'},{d:120,m:'1001/02'}]}];
+const SAMPLE_P=[{id:'s1',name:'Sirene innen',typ:'Sirene'},{id:'s2',name:'Sirene außen',typ:'Sirene'},{id:'b1',name:'Blitzleuchte',typ:'Licht'}];
+
+let conn=Object.assign({host:'',port:8084,path:'/mqtt',tls:true,username:'',password:'',clientId:'fbfpanel-'+Math.random().toString(16).slice(2,8)},load(LS.conn,{}));
+let melder=load(LS.mel,null)||clone(SAMPLE_M),szen=load(LS.sz,null)||clone(SAMPLE_SZ),peri=load(LS.per,null)||clone(SAMPLE_P);
+let V={},client=null,status='demo',logL=[],view='home',alarmSince=null,sel=new Set(),saTab='ab',run=null,devOk=false,simNet=load(LS.sim,false),draft=null;
+
+const demo=()=>!conn.host;
+const fill=(tpl,id)=>tpl.replace('{id}',id);
+function matchId(tpl,t){const i=tpl.indexOf('{id}');if(i<0)return null;const a=tpl.slice(0,i),b=tpl.slice(i+4);if(t.startsWith(a)&&t.endsWith(b)&&t.length>a.length+b.length){const id=t.slice(a.length,t.length-b.length);return id.includes('/')?null:id}return null}
+function norm(s){s=String(s||'').trim().replace(/\s+/g,'');let m=s.match(/^(\d{1,5})\/(\d{1,3})$/);if(m)return m[1]+'/'+m[2].padStart(2,'0');m=s.match(/^(\d{1,5})$/);return m?m[1]:null}
+const mid=x=>x.g+'/'+x.m;
+const mname=id=>(melder.find(x=>mid(x)===id)||{}).n||'';
+function list(t){const v=V[t];if(v==null||v==='')return[];if(String(v).trim().startsWith('['))try{return JSON.parse(v).map(String)}catch(e){}return String(v).split(/[,;\s]+/).filter(Boolean)}
+const alarms=()=>list(T.a_list),stoer=()=>list(T.s_list),absch=()=>list(T.ab_list);
+const blocked=m=>{const a=absch();return a.includes(m)||a.includes(m.split('/')[0])};
+function led(key){const v=String(V[T[key]]??'').trim().toLowerCase();if(v===String(P.blink).toLowerCase()||['blink','b'].includes(v))return'blink';if(v===String(P.on).toLowerCase()||['1','on','true','an','ein'].includes(v))return'on';return''}
+const piOnline=()=>['1','online','on','true'].includes(String(V[T.e_on]??'').toLowerCase());
+
+function log(s){logL.unshift(new Date().toLocaleTimeString('de-AT')+'  '+s);logL.length=Math.min(logL.length,150);live('log')}
+let tT;function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('show'),2200)}
+const buzz=()=>{try{navigator.vibrate&&navigator.vibrate(20)}catch(e){}};
+function ask(msg,sub='',yes='OK',danger=false){return new Promise(r=>{$('#cfT').textContent=msg;$('#cfS').textContent=sub;$('#cfS').hidden=!sub;const y=$('#cfY');y.textContent=yes;y.className='btn '+(danger?'red':'pri');const cf=$('#cf');cf.classList.add('open');
+ const done=v=>{cf.classList.remove('open');y.onclick=$('#cfN').onclick=cf.onclick=null;r(v)};
+ y.onclick=e=>{e.stopPropagation();done(true)};$('#cfN').onclick=e=>{e.stopPropagation();done(false)};cf.onclick=e=>{if(e.target===cf)done(false)}})}
+
+/* ---------- Icons ---------- */
+const IC={
+ panel:'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><circle cx="8" cy="12" r="1"/><path d="M12 8h4M12 12h4M7 16h10"/>',
+ fire:'<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/>',
+ warn:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+ list:'<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+ siren:'<path d="M7 18v-6a5 5 0 0 1 10 0v6"/><path d="M5 21h14v-3H5zM12 3v2M4.5 6l1.4 1.4M19.5 6l-1.4 1.4"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+ play:'<path d="M7 4l13 8-13 8z"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+ code:'<path d="M8 8l-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>',wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01"/>'
+};
+const ico=n=>`<svg class="i" viewBox="0 0 24 24">${IC[n]||''}</svg>`;
+
+/* ---------- MQTT ---------- */
+function subTopics(){const s=new Set();for(const k of Object.keys(T)){if(/^(led_|lcd|e_on|e_ip|e_ssid|cfg_)/.test(k)||/_list$/.test(k))s.add(T[k])}s.add(T.p_st.replace('{id}','+'));return[...s]}
+function setStatus(s,msg){status=s;const d=$('#dSrv');d.className='d '+({ok:'ok',busy:'busy',err:'err',demo:'demo'}[s]||'');$('#tSrv').textContent={demo:'Demo',ok:'Online',busy:'Verbinde',err:'Fehler',off:'Offline'}[s];if(msg)log('! '+msg);live('conn')}
+function connect(){
+ if(client){try{client.end(true)}catch(e){}client=null}
+ V={};alarmSince=null;
+ if(demo()){setStatus('demo');simInit();render();return}
+ if(typeof mqtt==='undefined'){setStatus('err','MQTT-Bibliothek nicht geladen (Internet?)');render();return}
+ const p=conn.path?(conn.path.startsWith('/')?conn.path:'/'+conn.path):'';
+ const url=`${conn.tls?'wss':'ws'}://${conn.host.trim()}:${conn.port}${p}`;
+ setStatus('busy');log('Verbinde mit '+url);
+ try{client=mqtt.connect(url,{clientId:conn.clientId,username:conn.username||undefined,password:conn.password||undefined,clean:true,keepalive:30,reconnectPeriod:4000,connectTimeout:10000})}catch(e){setStatus('err',e.message);return}
+ client.on('connect',()=>{setStatus('ok');log('Verbunden');client.subscribe(subTopics(),{qos:0},e=>{if(e)log('! Abonnieren fehlgeschlagen')});if(simNet)simInit();
+  setTimeout(()=>{if(!client||!client.connected)return;[['cfg_m',melder],['cfg_sz',szen],['cfg_p',peri]].forEach(([k,a])=>{if(V[T[k]]===undefined){log('Server hat noch keine '+TL[k]+' – lade lokale Liste hoch');publish(T[k],JSON.stringify(a),true)}})},4000)});
+ client.on('reconnect',()=>setStatus('busy'));
+ client.on('offline',()=>setStatus('off'));
+ client.on('error',e=>setStatus('err',e.message||String(e)));
+ client.on('message',(t,m)=>onMsg(t,m.toString()));
+ render();
+}
+function onMsg(t,p){
+ V[t]=p;log('⇠ '+t+' = '+(p.length>80?p.slice(0,80)+'…':p));
+ const cfg=(k,set)=>{if(t!==T[k])return;try{const a=JSON.parse(p);if(Array.isArray(a))set(a)}catch(e){}};
+ cfg('cfg_m',a=>{melder=a;store(LS.mel,a)});cfg('cfg_sz',a=>{szen=a;store(LS.sz,a)});cfg('cfg_p',a=>{peri=a;store(LS.per,a)});
+ if(t===T.a_list){const n=alarms().length;if(n&&!alarmSince)alarmSince=Date.now();if(!n)alarmSince=null}
+ liveAll();
+}
+function publish(t,p,retain=false){
+ p=String(p??'');
+ if(demo()){log('⇢ (Demo) '+t+' = '+p);simHandle(t,p);if(retain&&t.startsWith('cfg'))V[t]=p;return true}
+ if(!client||!client.connected){toast('Nicht verbunden');return false}
+ client.publish(t,p,{qos:0,retain});log('⇢ '+t+' = '+(p.length>80?p.slice(0,80)+'…':p));
+ if(simNet)simHandle(t,p);
+ return true}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function saveCfg(k,arr,lsk){store(lsk,arr);if(!demo()&&client&&client.connected)publish(T[k],JSON.stringify(arr),true);else if(!demo())toast('Nicht verbunden – nur auf diesem Gerät gespeichert')}
+
+/* ---------- Simulator (Demo / Test ohne echtes FBF) ---------- */
+const S={la:false,al:[],st:[],ab:[],sir:false,lamp:false,bfs:false,sc:0,mode:'a',lastAk:0,mt:null,lt:null,bt:null};
+function simEmit(t,p){p=String(p);if(demo()){V[t]=p;onMsg(t,p)}else if(client&&client.connected)client.publish(t,p,{retain:true})}
+function simInit(){Object.assign(S,{la:false,al:[],st:[],ab:[],sir:false,lamp:false,bfs:false,sc:0,mode:'a'});simEmit(T.e_on,'1');simEmit(T.e_ip,'192.168.0.42');simEmit(T.e_ssid,'Uebungs-WLAN');for(const d of peri)simEmit(fill(T.p_st,d.id),P.off);simOut()}
+function simHandle(t,p){
+ p=String(p).trim();const id=matchId(T.p_cmd,t);
+ if(t===T.a_m){const m=norm(p);if(!m||!m.includes('/'))return;if(S.ab.includes(m)||S.ab.includes(m.split('/')[0]))return;if(!S.al.includes(m))S.al.push(m);S.sir=false;S.mode='a';S.sc=0}
+ else if(t===T.ab_on){const m=norm(p);if(m&&!S.ab.includes(m))S.ab.push(m)}
+ else if(t===T.ab_off){const m=norm(p);S.ab=S.ab.filter(x=>x!==m)}
+ else if(t===T.s_on){const m=norm(p);if(m&&!S.st.includes(m))S.st.push(m)}
+ else if(t===T.s_off){const m=norm(p);S.st=S.st.filter(x=>x!==m)}
+ else if(t===T.a_la){S.la=p===String(P.on)}
+ else if(t===T.btn_r){S.al=[];S.la=false;S.sir=false;S.sc=0;S.mode='a';S.bfs=false}
+ else if(t===T.btn_sr){S.sir=!S.sir}
+ else if(t===T.btn_ak){const n=Date.now();if(n-S.lastAk<2000){S.bfs=true;clearTimeout(S.bt);S.bt=setTimeout(()=>{S.bfs=false;simOut()},6000)}S.lastAk=n}
+ else if(t===T.btn_l){S.lamp=true;clearTimeout(S.lt);S.lt=setTimeout(()=>{S.lamp=false;simOut()},3000)}
+ else if(t===T.btn_s){S.sc++}
+ else if(t===T.btn_ab||t===T.btn_st){S.mode=t===T.btn_ab?'ab':'st';S.sc=0;clearTimeout(S.mt);S.mt=setTimeout(()=>{S.mode='a';S.sc=0;simOut()},15000)}
+ else if(id!=null){simEmit(fill(T.p_st,id),p);return}
+ else if(t===T.e_wlan){try{simEmit(T.e_ssid,JSON.parse(p).ssid)}catch(e){}return}
+ else if(t===T.e_rb){simEmit(T.e_on,'0');setTimeout(()=>simEmit(T.e_on,'1'),2500);return}
+ else return;
+ simOut()}
+function simLcd(){
+ if(S.lamp)return['████████████████','████████████████'];
+ if(S.bfs)return['BFS angesteuert:',S.al.length&&!S.sir?'STG Sirenen':'keine'];
+ if(S.mode==='a'&&!S.al.length)return['FBF Betrieb',`A${p2(S.al.length)} st${p2(S.st.length)} ab${p2(S.ab.length)}`];
+ const L={a:S.al,ab:S.ab,st:S.st}[S.mode];
+ if(!L.length)return[S.mode==='ab'?'Keine Abschalt.':'Keine Stoerung',''];
+ const i=S.sc%L.length,m=L[i],tag={a:'A',ab:'ab',st:'st'}[S.mode];
+ const nm=(mname(m)||'Gruppe '+m.split('/')[0]).replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
+ return[(tag.padEnd(3)+m.padEnd(8)).slice(0,11)+p2(i+1)+'/'+p2(L.length),nm.slice(0,16)]}
+function simOut(){
+ const on=P.on,off=P.off,L=S.lamp;
+ simEmit(T.led_be,on);simEmit(T.led_al,L||S.al.length?on:off);simEmit(T.led_sa,L||S.st.length||S.ab.length?on:off);
+ simEmit(T.led_bf,L||(S.al.length&&!S.sir)?on:off);simEmit(T.led_la,L||S.la?on:off);
+ const z=simLcd();simEmit(T.lcd1,z[0]);simEmit(T.lcd2,z[1]);
+ simEmit(T.a_list,S.al.join(','));simEmit(T.s_list,S.st.join(','));simEmit(T.ab_list,S.ab.join(','));
+}
+
+/* ---------- Navigation ---------- */
+const VIEWS={},LIVE={},TITLES={home:['Übungs-Feuerwehrbedienfeld','FBF Panel'],fbf:['FBF Panel','Zustandsanzeige'],alarm:['FBF Panel','Alarm auslösen'],sa:['FBF Panel','Störung & Abschaltung'],mel:['FBF Panel','Melderliste'],peri:['FBF Panel','Peripherie'],set:['FBF Panel','Einstellungen'],dev:['Einstellungen','Entwicklermenü']};
+function go(v){if(location.hash.slice(1)===v)render();else location.hash=v}
+addEventListener('hashchange',()=>render());
+function render(){
+ let v=location.hash.slice(1)||'home';if(!VIEWS[v])v='home';if(v==='dev'&&!devOk)v='set';if(v!==view)scrollTo(0,0);view=v;
+ const [c,t]=TITLES[v];$('#crumb').textContent=c;$('#title').textContent=t;$('#back').classList.toggle('off',v==='home');
+ $('#view').innerHTML=VIEWS[v]();liveAll();
+}
+function live(n){for(const el of $$(`[data-live="${n}"]`))el.innerHTML=LIVE[n]()}
+function liveAll(){$('#dFbf').className='d '+(piOnline()?'ok':'err');for(const n of Object.keys(LIVE))live(n)}
+
+/* ---------- Startseite ---------- */
+VIEWS.home=()=>`<div data-live="banner"></div><div data-live="sum"></div>
+<div class="tiles">
+ <button class="tile big" data-a="nav" data-v="fbf" style="--c:var(--red)"><div class="ic">${ico('panel')}</div><div><b>Zustandsanzeige</b><small>Das Bedienfeld live – LEDs, LCD und Tasten wie am echten FBF</small></div></button>
+ <button class="tile" data-a="nav" data-v="alarm" style="--c:var(--red)"><span data-live="bA"></span><div class="ic">${ico('fire')}</div><div><b>Alarm auslösen</b><small>Melder wählen, Alarm starten, nachalarmieren</small></div></button>
+ <button class="tile" data-a="nav" data-v="sa" style="--c:var(--yel)"><span data-live="bS"></span><div class="ic">${ico('warn')}</div><div><b>Störung & Abschaltung</b><small>Melder stören oder abschalten</small></div></button>
+ <button class="tile" data-a="nav" data-v="mel" style="--c:#5b8def"><div class="ic">${ico('list')}</div><div><b>Melderliste</b><small data-live="mc"></small></div></button>
+ <button class="tile" data-a="nav" data-v="peri" style="--c:#14b8a6"><div class="ic">${ico('siren')}</div><div><b>Peripherie</b><small>Sirenen und Lichter testen</small></div></button>
+ <button class="tile" data-a="nav" data-v="set" style="--c:#8a8a84"><div class="ic">${ico('gear')}</div><div><b>Einstellungen</b><small>Verbindung, Anzeige, Entwickler</small></div></button>
+</div>`;
+LIVE.banner=()=>{const a=alarms();let h='';if(demo())h+=`<div class="banner info">${ico('play')}<span class="grow"><b>Demo-Modus:</b> Ein eingebautes Übungs-FBF reagiert. Es wird nichts gesendet.</span><button class="btn sm" data-a="nav" data-v="set">Verbinden</button></div>`;else if(status==='ok'&&!piOnline())h+=`<div class="banner warn">${ico('warn')}<span>Server verbunden, aber das FBF meldet sich nicht (Pi offline?).</span></div>`;if(a.length)h+=`<div class="banner alarm" data-a="nav" data-v="alarm" style="cursor:pointer">${ico('fire')}<span class="grow">ALARM · ${a.length} Melder <span data-live="clock">${clock()}</span></span></div>`;return h};
+LIVE.sum=()=>{const a=alarms().length,s=stoer().length,b=absch().length;return`<div class="sum"><div class="${a?'on':''}"><b>${a}</b><span>Alarme</span></div><div class="${s?'yo':''}"><b>${s}</b><span>Störungen</span></div><div class="${b?'yo':''}"><b>${b}</b><span>Abschaltungen</span></div></div>`};
+LIVE.bA=()=>alarms().length?`<span class="badge">${alarms().length}</span>`:'';
+LIVE.bS=()=>{const n=stoer().length+absch().length;return n?`<span class="badge y">${n}</span>`:''};
+LIVE.mc=()=>`${melder.length} Melder gespeichert`;
+function clock(){if(!alarmSince)return'';const s=Math.floor((Date.now()-alarmSince)/1000);return'· seit '+p2(Math.floor(s/60))+':'+p2(s%60)}
+LIVE.clock=clock;
+setInterval(()=>{if(alarmSince)live('clock')},1000);
+
+/* ---------- Zustandsanzeige ---------- */
+VIEWS.fbf=()=>`<div class="fbfw" data-live="fbf"></div>
+<p class="hint" style="text-align:center">Tippen auf die schwarzen Tasten oder Scroll/Absch/Stör drückt die Taste am echten FBF.</p>
+<h2>Anstehende Meldungen</h2><div data-live="msgs"></div>`;
+LIVE.fbf=()=>{const L=k=>`<span class="led ${led(k)}" style="--lc:${{led_be:'#3cff6b',led_al:'#ff2a2a',led_sa:'#ffd21f',led_bf:'#3cff6b',led_la:'#3cff6b'}[k]}"></span>`;
+ const z1=String(V[T.lcd1]??'').padEnd(16).slice(0,16),z2=String(V[T.lcd2]??'').padEnd(16).slice(0,16);
+ return`<div class="fbf"><i class="lock"></i><div class="fp"><h3>FEUERWEHR-BEDIENFELD</h3><div class="fg">
+ <div class="fc">${L('led_be')}<span class="t">Betrieb</span></div><div class="fc"><span class="t">Rückstellung<br>Sirenen</span><button class="kb" data-a="key" data-v="btn_sr" aria-label="Rückstellung Sirenen"></button></div>
+ <div class="fc">${L('led_al')}<span class="t">Alarm</span></div><div class="fc"><span class="t" style="font-size:12px">Akustik<br>BMZ AUS<br>BFS-Liste:<br>2x drücken</span><button class="kb" data-a="key" data-v="btn_ak" aria-label="Akustik BMZ aus"></button></div>
+ <div class="fc">${L('led_sa')}<span class="t">Störung,<br>Abschaltung</span></div><div class="fc"><span class="t">Lampentest<br>FBF</span><button class="kb" data-a="key" data-v="btn_l" aria-label="Lampentest"></button></div>
+ <div class="fc split last"><div>${L('led_bf')}<span class="t" style="font-size:12px">Brandfallsteuerung<br>angesteuert</span></div><div>${L('led_la')}<span class="t" style="font-size:12px">Löschanlage<br>ausgelöst</span></div></div><div class="fc last"><span class="t">Rückstellung<br>BMZ</span><button class="kb cov" data-a="key" data-v="btn_r" aria-label="Rückstellung BMZ"></button></div>
+ </div><div class="lcdb"><small>Zustandssumme</small><div class="lcd">${esc(z1)}\n${esc(z2)}</div></div>
+ <div class="fk"><button class="sc" data-a="key" data-v="btn_s">Scroll</button><button class="ye" data-a="key" data-v="btn_ab">Absch</button><button class="ye" data-a="key" data-v="btn_st">Stör</button></div><div class="txt"><span>TEXT</span></div></div></div>`};
+LIVE.msgs=()=>{const it=(tg,m)=>`<div class="mi"><span class="tg ${tg}">${tg==='al'?'A':tg}</span><div class="grow"><b>${esc(m)}</b><small>${esc(mname(m)||(m.includes('/')?'':'ganze Meldergruppe'))}</small></div></div>`;
+ const h=alarms().map(m=>it('al',m)).join('')+stoer().map(m=>it('st',m)).join('')+absch().map(m=>it('ab',m)).join('');
+ return h?`<div class="mlist">${h}</div>`:`<div class="list"><div class="empty">Keine Alarme, Störungen oder Abschaltungen.</div></div>`};
+
+/* ---------- Alarm ---------- */
+VIEWS.alarm=()=>`<div data-live="aban"></div><div data-live="run"></div>
+<h2>Melder auswählen</h2>
+<div class="fl" style="margin-bottom:4px"><input id="aq" type="search" placeholder="Suchen: Gruppe, Melder oder Name" autocomplete="off"></div>
+<div data-live="chips"></div>
+<h2>Spontaner Melder</h2>
+<div class="card"><div class="two"><label class="fl"><span>Gruppe/Melder</span><input id="spM" inputmode="numeric" placeholder="1007/03" autocomplete="off"></label><label class="fl"><span>Name (optional)</span><input id="spN" placeholder="z. B. Werkstatt" autocomplete="off"></label></div>
+<div class="row"><label class="ck grow"><input type="checkbox" id="spS" checked>In Melderliste speichern</label><button class="btn sm" data-a="spAdd">${ico('plus')}Hinzufügen</button></div></div>
+<h2>Sondermeldung</h2><div class="list"><div class="li"><div class="grow"><b>Löschanlage ausgelöst</b><small>Schaltet die grüne LED „Löschanlage“ (Sprinkler, CO₂ …)</small></div><span data-live="la"></span></div></div>
+<h2>Übungsabläufe</h2><p class="hint">Mehrere Melder lösen zeitversetzt automatisch aus. Die App muss dafür geöffnet bleiben.</p>
+<div data-live="szl"></div>
+<div class="bar"><div data-live="abar"></div></div>`;
+LIVE.aban=()=>{const a=alarms();return a.length?`<div class="banner alarm">${ico('fire')}<span class="grow">ALARM läuft · ${a.length} Melder <span data-live="clock">${clock()}</span></span><button class="btn sm" style="background:#fff;color:#111;border:0" data-a="key" data-v="btn_r">Rückstellen</button></div>
+<div class="mlist" style="margin-bottom:6px">${a.map(m=>`<div class="mi"><span class="tg">A</span><div class="grow"><b>${esc(m)}</b><small>${esc(mname(m))}</small></div></div>`).join('')}</div>`:''};
+let aq='';
+LIVE.chips=()=>{const a=alarms(),q=aq.toLowerCase();const gs={};for(const x of melder){const id=mid(x);if(q&&!(id+' '+x.n).toLowerCase().includes(q))continue;(gs[x.g]=gs[x.g]||[]).push(x)}
+ for(const id of sel)if(!melder.some(x=>mid(x)===id)){const g=id.split('/')[0];(gs[g]=gs[g]||[]).push({g,m:id.split('/')[1],n:'spontan'})}
+ const keys=Object.keys(gs).sort();if(!keys.length)return`<div class="list"><div class="empty">${melder.length?'Nichts gefunden.':'Noch keine Melder gespeichert. Unten einen spontanen Melder anlegen oder die Melderliste füllen.'}</div></div>`;
+ return keys.map(g=>`<div class="grp">Meldergruppe ${esc(g)}${absch().includes(g)?' · abgeschaltet':''}</div><div class="chips">${gs[g].sort((x,y)=>x.m.localeCompare(y.m)).map(x=>{const id=mid(x),b=blocked(id),ac=a.includes(id);return`<button class="chip ${sel.has(id)?'sel':''} ${b?'dis':''} ${ac?'act':''}" data-a="${b?'blk':'tog'}" data-v="${esc(id)}"><b>${esc(id)}${ac?' · A':''}</b><small>${esc(b?'abgeschaltet':x.n)}</small></button>`}).join('')}</div>`).join('')};
+LIVE.abar=()=>{const n=sel.size,a=alarms().length;return`<button class="btn" data-a="selClr" ${n?'':'disabled'} style="flex:0 0 auto">Leeren</button><button class="btn red" data-a="fire" ${n?'':'disabled'}>${ico('fire')}${a?'Nachalarmieren':'Alarm auslösen'}${n?' ('+n+')':''}</button>`};
+LIVE.szl=()=>`<div class="list">${szen.map(s=>`<div class="li"><div class="grow"><b>${esc(s.name)}</b><small>${s.steps.length} Melder · ${Math.round(Math.max(0,...s.steps.map(x=>x.d))/60*10)/10} min</small></div><button class="btn sm" data-a="szEdit" data-v="${esc(s.id)}">Ändern</button><button class="btn sm red" data-a="szRun" data-v="${esc(s.id)}" ${run?'disabled':''}>${ico('play')}</button></div>`).join('')||'<div class="empty">Noch keine Abläufe.</div>'}</div><div class="bt"><button class="btn" data-a="szEdit" data-v="">${ico('plus')}Neuer Ablauf</button></div>`;
+LIVE.la=()=>`<button class="sw ${led('led_la')==='on'?'on':''}" data-a="la" aria-label="Löschanlage"></button>`;
+LIVE.run=()=>{if(!run)return'';const el=(Date.now()-run.t0)/1000,tot=Math.max(1,run.steps[run.steps.length-1].d),nx=run.steps[run.i];
+ return`<div class="run"><div class="row"><b class="grow">Ablauf: ${esc(run.name)}</b><button class="btn sm" data-a="szStop">Abbrechen</button></div><div class="prog"><i style="width:${Math.min(100,el/tot*100)}%"></i></div><small>${run.i}/${run.steps.length} ausgelöst${nx?` · nächster: <b>${esc(nx.m)}</b> in ${Math.max(0,Math.ceil(nx.d-el))} s`:''}</small></div>`};
+function fireList(ids){(async()=>{for(const m of ids){if(blocked(m)){toast(m+' ist abgeschaltet');continue}publish(T.a_m,m);await sleep(150)}})()}
+function szTick(){if(!run)return;const el=(Date.now()-run.t0)/1000;while(run.i<run.steps.length&&run.steps[run.i].d<=el){const m=run.steps[run.i].m;if(blocked(m))log('Ablauf: '+m+' übersprungen (abgeschaltet)');else publish(T.a_m,m);run.i++}
+ if(run.i>=run.steps.length){toast('Ablauf „'+run.name+'“ fertig');clearInterval(run.iv);run=null;live('szl')}live('run')}
+
+/* ---------- Störung & Abschaltung ---------- */
+VIEWS.sa=()=>`<div class="seg"><button data-a="saTab" data-v="ab" class="${saTab==='ab'?'on':''}">Abschaltungen</button><button data-a="saTab" data-v="st" class="${saTab==='st'?'on':''}">Störungen</button></div>
+<div class="card"><label class="fl"><span>Meldergruppe oder Melder</span><input id="saM" inputmode="numeric" placeholder="1007 oder 1007/03" autocomplete="off"></label>
+<button class="btn ${saTab==='ab'?'pri':'red'}" style="width:100%;${saTab==='st'?'background:var(--yel);border-color:var(--yel);color:#141413':''}" data-a="saSet">${saTab==='ab'?'Abschalten':'Störung setzen'}</button>
+<p class="hint" style="margin-bottom:0">${saTab==='ab'?'Nur die Gruppe (z. B. 1007) schaltet alle Melder dieser Gruppe ab. Abgeschaltete Melder können keinen Alarm auslösen, bis die Abschaltung aufgehoben ist.':'Eine Störung wird am FBF gelb angezeigt. Sie verhindert keinen Alarm.'}</p></div>
+<h2>Aus der Melderliste</h2><div data-live="sachips"></div>
+<h2>${saTab==='ab'?'Aktive Abschaltungen':'Aktive Störungen'}</h2><div data-live="salist"></div>`;
+LIVE.sachips=()=>{const L=saTab==='ab'?absch():stoer();const gs=[...new Set(melder.map(x=>x.g))].sort();if(!gs.length)return'<div class="hint">Keine gespeicherten Melder.</div>';
+ return`<div class="chips">${gs.map(g=>`<button class="chip ${L.includes(g)?'sel':''}" data-a="saPick" data-v="${esc(g)}"><b>${esc(g)}</b><small>ganze Gruppe</small></button>`).join('')}${melder.map(x=>{const id=mid(x);return`<button class="chip ${L.includes(id)?'sel':''}" data-a="saPick" data-v="${esc(id)}"><b>${esc(id)}</b><small>${esc(x.n)}</small></button>`}).join('')}</div>`};
+LIVE.salist=()=>{const L=saTab==='ab'?absch():stoer();return`<div class="list">${L.map(m=>`<div class="li"><span class="tg" style="flex:none;min-width:34px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12.5px;font-weight:800;background:${saTab==='ab'?'#7a7a72':'var(--yel)'};color:${saTab==='ab'?'#fff':'#141413'}">${saTab}</span><div class="grow"><b>${esc(m)}</b><small>${esc(m.includes('/')?mname(m):'ganze Meldergruppe')}</small></div><button class="btn sm" data-a="saOff" data-v="${esc(m)}">Aufheben</button></div>`).join('')||'<div class="empty">Keine.</div>'}</div>`};
+function saApply(m){const n=norm(m);if(!n){toast('Bitte z. B. 1007 oder 1007/03 eingeben');return}const L=saTab==='ab'?absch():stoer();
+ if(L.includes(n)){publish(saTab==='ab'?T.ab_off:T.s_off,n);toast(n+(saTab==='ab'?': Abschaltung aufgehoben':': Störung aufgehoben'))}
+ else{publish(saTab==='ab'?T.ab_on:T.s_on,n);toast(n+(saTab==='ab'?' abgeschaltet':': Störung gesetzt'))}buzz()}
+
+/* ---------- Melderliste ---------- */
+VIEWS.mel=()=>`<p class="hint">Diese Liste wird auf dem Server gespeichert und ist auf allen Geräten gleich.</p>
+<div class="bt" style="margin-top:0"><button class="btn pri" data-a="melEdit" data-v="-1">${ico('plus')}Melder hinzufügen</button><button class="btn" data-a="melIO">Kopieren / Einfügen</button></div>
+<div data-live="mell" style="margin-top:12px"></div>`;
+LIVE.mell=()=>{const gs={};melder.forEach((x,i)=>(gs[x.g]=gs[x.g]||[]).push([x,i]));const k=Object.keys(gs).sort();if(!k.length)return'<div class="list"><div class="empty">Noch keine Melder.</div></div>';
+ return k.map(g=>`<div class="grp">Meldergruppe ${esc(g)}</div><div class="list">${gs[g].sort((a,b)=>a[0].m.localeCompare(b[0].m)).map(([x,i])=>`<div class="li" data-a="melEdit" data-v="${i}" style="cursor:pointer"><div class="grow"><b>${esc(mid(x))}</b><small>${esc(x.n||'ohne Namen')}</small></div><svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><path d="M9 5l7 7-7 7"/></svg></div>`).join('')}</div>`).join('')};
+
+/* ---------- Peripherie ---------- */
+VIEWS.peri=()=>`<div class="banner info">${ico('siren')}<span>Vorbereitet für Sirenen und Lichter (z. B. über einen ESP32). Solange kein Gerät antwortet, zeigt die Zustandsspalte nichts an.</span></div>
+<div data-live="perl"></div><div class="bt"><button class="btn" data-a="periEdit" data-v="">${ico('plus')}Gerät hinzufügen</button><button class="btn" data-a="periAll" data-v="0">Alle aus</button></div>`;
+LIVE.perl=()=>`<div class="list">${peri.map(d=>{const v=V[fill(T.p_st,d.id)],on=String(v)===String(P.on);return`<div class="li"><div class="grow"><b>${esc(d.name)}</b><small>${esc(d.typ)} · ${v==null?'keine Rückmeldung':on?'EIN':'AUS'} · <code>${esc(fill(T.p_cmd,d.id))}</code></small></div><button class="btn sm" data-a="periTest" data-v="${esc(d.id)}">Test 3 s</button><button class="sw ${on?'on':''}" data-a="periTog" data-v="${esc(d.id)}" aria-label="${esc(d.name)} schalten"></button><button class="btn sm" data-a="periEdit" data-v="${esc(d.id)}" aria-label="Bearbeiten">…</button></div>`}).join('')||'<div class="empty">Keine Geräte.</div>'}</div>`;
+
+/* ---------- Einstellungen ---------- */
+VIEWS.set=()=>`<h2>Verbindung zum MQTT-Server</h2><div class="card">
+<div data-live="conn"></div>
+<label class="fl"><span>Server-Adresse (Host)</span><input id="cHost" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="xxxxxxxx.ala.eu-central-1.emqxsl.com" value="${esc(conn.host)}"></label>
+<div class="two"><label class="fl"><span>Port</span><input id="cPort" inputmode="numeric" value="${esc(conn.port)}"></label><label class="fl"><span>Pfad</span><input id="cPath" autocapitalize="off" value="${esc(conn.path)}"></label></div>
+<label class="fl"><span>Benutzername</span><input id="cUser" autocapitalize="off" autocorrect="off" autocomplete="username" value="${esc(conn.username)}"></label>
+<label class="fl"><span>Passwort</span><input id="cPass" type="password" autocomplete="current-password" value="${esc(conn.password)}"></label>
+<label class="fl"><span>Client-ID (pro Gerät eindeutig)</span><input id="cCid" autocapitalize="off" value="${esc(conn.clientId)}"></label>
+<label class="ck"><input type="checkbox" id="cTls" ${conn.tls?'checked':''}>Verschlüsselt (wss://)</label>
+<div class="bt"><button class="btn pri" data-a="connSave">Speichern & verbinden</button>${conn.host?'<button class="btn" data-a="connDemo">Trennen (Demo)</button>':''}</div>
+<p class="hint">EMQX Serverless: Port 8084, Pfad /mqtt. Zugangsdaten bleiben nur auf diesem Gerät.</p></div>
+<h2>Feuerwehrbedienfeld (Raspberry Pi)</h2><div data-live="pinfo"></div>
+<h2>Darstellung</h2><div class="seg" style="grid-template-columns:1fr 1fr 1fr">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,l])=>`<button data-a="theme" data-v="${k}" class="${(load(LS.theme,'auto'))===k?'on':''}">${l}</button>`).join('')}</div>
+<h2>Entwicklung</h2><div class="list"><div class="li" data-a="devOpen" style="cursor:pointer">${ico('code')}<div class="grow"><b>Entwicklermenü</b><small>WLAN des Pi, Topics, Simulator, Monitor – mit Passwort</small></div><svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><path d="M9 5l7 7-7 7"/></svg></div></div>
+<p class="hint" style="text-align:center;margin-top:20px">FBF Panel ${VERSION}</p>`;
+LIVE.conn=()=>`<div class="row" style="margin-bottom:12px"><i class="d ${({ok:'ok',busy:'busy',err:'err',demo:'demo'})[status]||''}"></i><b>${({demo:'Demo-Modus (nicht verbunden)',ok:'Verbunden',busy:'Verbinde …',err:'Fehler – siehe Protokoll im Entwicklermenü',off:'Offline'})[status]}</b></div>`;
+LIVE.pinfo=()=>`<div class="list"><div class="li"><i class="d ${piOnline()?'ok':'err'}"></i><div class="grow"><b>${piOnline()?'Online':'Keine Verbindung'}</b><small>WLAN: ${esc(V[T.e_ssid]||'–')} · IP: ${esc(V[T.e_ip]||'–')}</small></div></div></div>`;
+
+/* ---------- Entwicklermenü ---------- */
+VIEWS.dev=()=>`<div class="banner warn">${ico('warn')}<span>Änderungen hier können die Verbindung zum FBF trennen. Nur wenn ihr wisst, was ihr tut.</span></div>
+<h2>Neues WLAN an den Pi senden</h2><div class="card">
+<label class="fl"><span>WLAN-Name (SSID)</span><input id="wS" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+<label class="fl"><span>WLAN-Passwort</span><input id="wP" type="password" autocomplete="off"></label>
+<label class="ck"><input type="checkbox" onchange="document.getElementById('wP').type=this.checked?'text':'password'">Passwort anzeigen</label>
+<button class="btn red" style="width:100%" data-a="wlan">${ico('wifi')}An FBF senden</button>
+<p class="hint" style="margin-bottom:0">Wird als <code>{"ssid":"…","psk":"…"}</code> an <code>${esc(T.e_wlan)}</code> gesendet (ohne Speichern am Server). Bei falschen Daten ist der Pi danach nicht mehr erreichbar.</p></div>
+<h2>Pi</h2><div class="bt" style="margin-top:0"><button class="btn" data-a="reboot">Pi neu starten</button><button class="btn" data-a="allReset">Übung komplett zurücksetzen</button></div>
+<h2>Simulator</h2><div class="card"><div class="row"><div class="grow"><b>Simulator übers Netz</b><br><small style="color:var(--mut)">Die App spielt selbst das FBF und antwortet über den Server. Nur zum Testen ohne echten Pi – sonst antworten zwei!</small></div><button class="sw ${simNet?'on':''}" data-a="simNet" aria-label="Simulator übers Netz"></button></div></div>
+<h2>Topics & Payloads</h2><p class="hint">Hier passt ihr die Adressen an euer Python-Skript an. <code>{id}</code> wird durch die Geräte-ID ersetzt.</p>
+<div class="card"><table class="top"><tbody>${Object.keys(T0).map(k=>`<tr><td>${esc(TL[k])}</td><td><input data-tk="${k}" value="${esc(T[k])}" autocapitalize="off" autocorrect="off" spellcheck="false"></td></tr>`).join('')}
+<tr><td>Payload Taste gedrückt</td><td><input data-pk="press" value="${esc(P.press)}"></td></tr><tr><td>Payload EIN / LED an</td><td><input data-pk="on" value="${esc(P.on)}"></td></tr><tr><td>Payload AUS / LED aus</td><td><input data-pk="off" value="${esc(P.off)}"></td></tr><tr><td>Payload LED blinkt</td><td><input data-pk="blink" value="${esc(P.blink)}"></td></tr></tbody></table>
+<div class="bt"><button class="btn pri" data-a="topSave">Speichern</button><button class="btn" data-a="topIO">Kopieren / Einfügen</button><button class="btn" data-a="topReset">Standard</button></div></div>
+<h2>MQTT-Monitor</h2><div class="card"><div class="two"><label class="fl"><span>Topic</span><input id="mT" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="cmd/a/m"></label><label class="fl"><span>Payload</span><input id="mP" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="1007/03"></label></div>
+<div class="row"><label class="ck grow"><input type="checkbox" id="mR">Retain</label><button class="btn sm pri" data-a="pub">Senden</button></div>
+<pre class="log" data-live="log"></pre></div>
+<h2>Sicherheit</h2><div class="bt" style="margin-top:0"><button class="btn" data-a="pwChg">Entwicklerpasswort ändern</button><button class="btn" data-a="devLock">Menü sperren</button></div>
+<h2>Gefahrenzone</h2><div class="bt" style="margin-top:0"><button class="btn" style="color:var(--red)" data-a="wipe">Alle Daten auf diesem Gerät löschen</button></div>`;
+LIVE.log=()=>esc(logL.join('\n')||'Noch keine Nachrichten.');
+
+/* ---------- Sheets ---------- */
+function openSheet(h){$('#sh').innerHTML='<div class="gr"></div>'+h;$('#bd').classList.add('open');$('#sh').scrollTop=0}
+function closeSheet(){$('#bd').classList.remove('open')}
+$('#bd').addEventListener('click',e=>{if(e.target.id==='bd')closeSheet()});
+function hash(s){let h=2166136261;for(const c of 'fbf:'+s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return(h>>>0).toString(16)}
+const pwHash=()=>load(LS.pw,hash('122'));
+function ioSheet(title,text,onImp){openSheet(`<h2>${title}</h2><p class="hint">Text kopieren, um ihn zu sichern oder auf ein anderes Gerät zu übertragen. Zum Laden: Text ersetzen und „Übernehmen“ tippen.</p><label class="fl"><textarea id="ioT" spellcheck="false">${esc(text)}</textarea></label><div class="bt"><button class="btn" data-a="ioCopy">Kopieren</button><button class="btn pri" id="ioImp">Übernehmen</button><button class="btn" data-a="close">Schließen</button></div>`);
+ $('#ioImp').onclick=async()=>{let o;try{o=JSON.parse($('#ioT').value)}catch(e){toast('Ungültiger Text (kein JSON)');return}if(!(await ask('Vorhandene Daten ersetzen?','','Ersetzen',true)))return;if(onImp(o)!==false){closeSheet();render();toast('Übernommen')}}}
+
+/* ---------- Aktionen ---------- */
+const A={
+ nav:v=>go(v),back:()=>go(view==='dev'?'set':'home'),close:closeSheet,
+ key:async k=>{if(k==='btn_r'&&!(await ask('Rückstellung BMZ?','Alle anstehenden Alarme werden zurückgestellt.','Rückstellen',true)))return;publish(T[k],P.press);buzz()},
+ tog:id=>{sel.has(id)?sel.delete(id):sel.add(id);live('chips');live('abar');buzz()},
+ blk:id=>toast(id+' ist abgeschaltet und kann nicht auslösen'),
+ la:()=>{publish(T.a_la,led('led_la')==='on'?P.off:P.on);buzz()},
+ selClr:()=>{sel.clear();live('chips');live('abar')},
+ spAdd:()=>{const m=norm($('#spM').value);if(!m||!m.includes('/')){toast('Format: Gruppe/Melder, z. B. 1007/03');return}if(blocked(m)){toast(m+' ist abgeschaltet');return}
+  if($('#spS').checked&&!melder.some(x=>mid(x)===m)){const [g,mm]=m.split('/');melder.push({g,m:mm,n:$('#spN').value.trim()});saveCfg('cfg_m',melder,LS.mel)}
+  sel.add(m);$('#spM').value='';$('#spN').value='';live('chips');live('abar');toast(m+' ausgewählt')},
+ fire:async()=>{const ids=[...sel];const a=alarms().length;if(!(await ask(a?`${ids.length} Melder nachalarmieren?`:`Alarm mit ${ids.length} Melder${ids.length>1?'n':''} auslösen?`,ids.join(', '),a?'Nachalarmieren':'Alarm auslösen',true)))return;fireList(ids);sel.clear();live('chips');live('abar');buzz()},
+ szRun:async id=>{const s=szen.find(x=>x.id===id);if(!s||!s.steps.length)return;if(!(await ask(`Ablauf „${s.name}“ starten?`,s.steps.map(x=>`${x.d}s → ${x.m}`).join(' · '),'Starten',true)))return;
+  run={name:s.name,steps:[...s.steps].sort((a,b)=>a.d-b.d),i:0,t0:Date.now()};run.iv=setInterval(szTick,500);szTick();live('szl')},
+ szStop:()=>{if(run){clearInterval(run.iv);run=null;live('run');live('szl');toast('Ablauf abgebrochen')}},
+ szEdit:id=>{const s=szen.find(x=>x.id===id)||{id:'',name:'',steps:[]};draft=s;
+  openSheet(`<h2>${s.id?'Ablauf ändern':'Neuer Ablauf'}</h2><label class="fl"><span>Name</span><input id="szN" value="${esc(s.name)}" placeholder="z. B. Brand Küche"></label>
+  <label class="fl"><span>Schritte – je Zeile: Sekunden ab Start, Leerzeichen, Melder</span><textarea id="szS" spellcheck="false" placeholder="0 1007/03\n60 1007/04\n120 1001/02">${esc(s.steps.map(x=>x.d+' '+x.m).join('\n'))}</textarea></label>
+  <p class="hint">Beispiel: <code>0 1007/03</code> löst sofort aus, <code>90 1007/04</code> nach 1½ Minuten.</p>
+  <div class="bt"><button class="btn pri" data-a="szSave">Speichern</button><button class="btn" data-a="close">Abbrechen</button>${s.id?'<button class="btn" style="color:var(--red)" data-a="szDel">Löschen</button>':''}</div>`)},
+ szSave:()=>{const name=$('#szN').value.trim();if(!name){toast('Bitte einen Namen eingeben');return}const steps=[];
+  for(const [i,l] of $('#szS').value.split('\n').entries()){if(!l.trim())continue;const m=l.trim().match(/^(\d+)\s+(\S+)$/);const id=m&&norm(m[2]);if(!m||!id||!id.includes('/')){toast('Zeile '+(i+1)+' passt nicht: „'+l.trim()+'“');return}steps.push({d:+m[1],m:id})}
+  if(!steps.length){toast('Mindestens ein Schritt nötig');return}
+  if(draft.id){Object.assign(szen.find(x=>x.id===draft.id),{name,steps})}else szen.push({id:'a'+Date.now().toString(36),name,steps});
+  saveCfg('cfg_sz',szen,LS.sz);closeSheet();live('szl')},
+ szDel:async()=>{if(!(await ask('Ablauf löschen?','','Löschen',true)))return;szen=szen.filter(x=>x.id!==draft.id);saveCfg('cfg_sz',szen,LS.sz);closeSheet();live('szl')},
+ saTab:v=>{saTab=v;render()},
+ saSet:()=>{saApply($('#saM').value);$('#saM').value=''},
+ saPick:v=>saApply(v),
+ saOff:async m=>{if(!(await ask(`${m}: ${saTab==='ab'?'Abschaltung':'Störung'} aufheben?`)))return;publish(saTab==='ab'?T.ab_off:T.s_off,m)},
+ melEdit:i=>{i=+i;const x=i>=0?melder[i]:{g:'',m:'',n:''};draft=i;
+  openSheet(`<h2>${i>=0?'Melder ändern':'Neuer Melder'}</h2><div class="two"><label class="fl"><span>Meldergruppe</span><input id="mG" inputmode="numeric" value="${esc(x.g)}" placeholder="1007"></label><label class="fl"><span>Melder</span><input id="mM" inputmode="numeric" value="${esc(x.m)}" placeholder="03"></label></div>
+  <label class="fl"><span>Name / Ort (optional)</span><input id="mN" value="${esc(x.n)}" placeholder="z. B. Lager Keller"></label>
+  <div class="bt"><button class="btn pri" data-a="melSave">Speichern</button>${i<0?'<button class="btn" data-a="melSave" data-v="more">Speichern & nächster</button>':''}<button class="btn" data-a="close">Abbrechen</button>${i>=0?'<button class="btn" style="color:var(--red)" data-a="melDel">Löschen</button>':''}</div>`);setTimeout(()=>$('#mG').focus(),250)},
+ melSave:v=>{const id=norm($('#mG').value.trim()+'/'+$('#mM').value.trim());if(!id||!id.includes('/')){toast('Gruppe und Melder als Zahlen eingeben');return}const [g,m]=id.split('/');
+  if(melder.some((x,j)=>mid(x)===id&&j!==draft)){toast(id+' gibt es schon');return}
+  const o={g,m,n:$('#mN').value.trim()};if(draft>=0)melder[draft]=o;else melder.push(o);saveCfg('cfg_m',melder,LS.mel);live('mell');
+  if(v==='more'){$('#mM').value=p2((+m||0)+1);$('#mN').value='';$('#mM').focus();toast(id+' gespeichert')}else closeSheet()},
+ melDel:async()=>{if(!(await ask('Melder löschen?','','Löschen',true)))return;melder.splice(draft,1);saveCfg('cfg_m',melder,LS.mel);closeSheet();live('mell')},
+ melIO:()=>ioSheet('Melderliste',JSON.stringify(melder,null,1),o=>{if(!Array.isArray(o)||o.some(x=>!x.g||!x.m)){toast('Format passt nicht');return false}melder=o.map(x=>({g:String(x.g),m:String(x.m).padStart(2,'0'),n:String(x.n||'')}));saveCfg('cfg_m',melder,LS.mel)}),
+ ioCopy:async()=>{const t=$('#ioT');try{await navigator.clipboard.writeText(t.value);toast('Kopiert')}catch(e){t.focus();t.select();toast('Markiert – jetzt kopieren')}},
+ periTog:id=>{const on=String(V[fill(T.p_st,id)])===String(P.on);publish(fill(T.p_cmd,id),on?P.off:P.on);buzz()},
+ periTest:id=>{publish(fill(T.p_cmd,id),P.on);toast('Test läuft 3 Sekunden');setTimeout(()=>publish(fill(T.p_cmd,id),P.off),3000)},
+ periAll:()=>{for(const d of peri)publish(fill(T.p_cmd,d.id),P.off);toast('Alle Geräte aus')},
+ periEdit:id=>{const d=peri.find(x=>x.id===id)||{id:'',name:'',typ:'Sirene'};draft=id;
+  openSheet(`<h2>${id?'Gerät ändern':'Neues Gerät'}</h2><label class="fl"><span>Name</span><input id="pN" value="${esc(d.name)}" placeholder="z. B. Sirene innen"></label>
+  <div class="two"><label class="fl"><span>Art</span><select id="pT">${['Sirene','Licht','Blitzleuchte','Sonstiges'].map(t=>`<option ${t===d.typ?'selected':''}>${t}</option>`).join('')}</select></label><label class="fl"><span>Kurz-ID (für Topic)</span><input id="pI" value="${esc(d.id)}" placeholder="s1" autocapitalize="off" ${id?'readonly':''}></label></div>
+  <p class="hint">Topic: <code>${esc(T.p_cmd)}</code>, z. B. <code>${esc(fill(T.p_cmd,d.id||'s1'))}</code></p>
+  <div class="bt"><button class="btn pri" data-a="periSave">Speichern</button><button class="btn" data-a="close">Abbrechen</button>${id?'<button class="btn" style="color:var(--red)" data-a="periDel">Löschen</button>':''}</div>`)},
+ periSave:()=>{const name=$('#pN').value.trim(),typ=$('#pT').value,nid=$('#pI').value.trim().toLowerCase();if(!name||!/^[a-z0-9_-]{1,12}$/.test(nid)){toast('Name und Kurz-ID (a–z, 0–9) nötig');return}
+  if(draft){Object.assign(peri.find(x=>x.id===draft),{name,typ})}else{if(peri.some(x=>x.id===nid)){toast('ID gibt es schon');return}peri.push({id:nid,name,typ})}saveCfg('cfg_p',peri,LS.per);closeSheet();live('perl')},
+ periDel:async()=>{if(!(await ask('Gerät löschen?','','Löschen',true)))return;peri=peri.filter(x=>x.id!==draft);saveCfg('cfg_p',peri,LS.per);closeSheet();live('perl')},
+ connSave:()=>{conn={host:$('#cHost').value.trim().replace(/^wss?:\/\//,'').replace(/[:/].*$/,''),port:+$('#cPort').value||8084,path:$('#cPath').value.trim()||'/mqtt',username:$('#cUser').value,password:$('#cPass').value,clientId:$('#cCid').value.trim()||conn.clientId,tls:$('#cTls').checked};store(LS.conn,conn);connect();toast(conn.host?'Verbinde …':'Demo-Modus')},
+ connDemo:()=>{conn.host='';store(LS.conn,conn);connect()},
+ theme:v=>{store(LS.theme,v);applyTheme();render()},
+ devOpen:()=>{if(devOk){go('dev');return}openSheet(`<h2>Entwicklermenü</h2><label class="fl"><span>Passwort</span><input id="dpw" type="password" autocomplete="off"></label><div class="bt"><button class="btn pri" data-a="devLogin">Öffnen</button><button class="btn" data-a="close">Abbrechen</button></div>`);setTimeout(()=>$('#dpw').focus(),250);$('#dpw').onkeydown=e=>{if(e.key==='Enter')A.devLogin()}},
+ devLogin:()=>{if(hash($('#dpw').value)===pwHash()){devOk=true;closeSheet();go('dev')}else{toast('Falsches Passwort');$('#dpw').value=''}},
+ devLock:()=>{devOk=false;go('set')},
+ wlan:async()=>{const ssid=$('#wS').value.trim(),psk=$('#wP').value;if(!ssid){toast('Bitte WLAN-Namen eingeben');return}if(psk&&psk.length<8){toast('WLAN-Passwörter haben mindestens 8 Zeichen');return}
+  if(!(await ask(`WLAN „${ssid}“ an das FBF senden?`,'Der Pi wechselt in dieses WLAN. Stimmen die Daten nicht, ist er danach nicht mehr erreichbar.','Senden',true)))return;
+  if(publish(T.e_wlan,JSON.stringify({ssid,psk}))){$('#wP').value='';toast('Gesendet')}},
+ reboot:async()=>{if(await ask('Pi neu starten?','Das FBF ist etwa eine Minute nicht erreichbar.','Neu starten',true))publish(T.e_rb,P.press)},
+ allReset:async()=>{if(!(await ask('Übung komplett zurücksetzen?','Alle Alarme werden rückgestellt, alle Störungen und Abschaltungen aufgehoben.','Zurücksetzen',true)))return;
+  for(const m of absch())publish(T.ab_off,m);for(const m of stoer())publish(T.s_off,m);publish(T.btn_r,P.press);toast('Übung zurückgesetzt')},
+ simNet:async()=>{if(!simNet&&!(await ask('Simulator übers Netz einschalten?','Nur verwenden, wenn das echte FBF aus ist.','Einschalten',true)))return;simNet=!simNet;store(LS.sim,simNet);if(simNet&&!demo())simInit();render()},
+ topSave:()=>{for(const el of $$('[data-tk]'))T[el.dataset.tk]=el.value.trim()||T0[el.dataset.tk];for(const el of $$('[data-pk]'))P[el.dataset.pk]=el.value.trim();store(LS.top,T);store(LS.pay,P);toast('Gespeichert – verbinde neu');connect();go('dev')},
+ topReset:async()=>{if(!(await ask('Alle Topics auf Standard zurücksetzen?','','Zurücksetzen',true)))return;T=clone(T0);P=clone(P0);store(LS.top,T);store(LS.pay,P);connect();go('dev')},
+ topIO:()=>ioSheet('Topics & Payloads',JSON.stringify({topics:T,payloads:P},null,1),o=>{if(!o.topics){toast('Format passt nicht');return false}T=Object.assign({},T0,o.topics);P=Object.assign({},P0,o.payloads||{});store(LS.top,T);store(LS.pay,P);connect()}),
+ pub:()=>{const t=$('#mT').value.trim();if(!t){toast('Topic fehlt');return}publish(t,$('#mP').value,$('#mR').checked)},
+ pwChg:()=>{openSheet(`<h2>Entwicklerpasswort ändern</h2><label class="fl"><span>Neues Passwort</span><input id="np1" type="password"></label><label class="fl"><span>Wiederholen</span><input id="np2" type="password"></label><div class="bt"><button class="btn pri" data-a="pwSave">Speichern</button><button class="btn" data-a="close">Abbrechen</button></div>`)},
+ pwSave:()=>{const a=$('#np1').value;if(a.length<3||a!==$('#np2').value){toast('Passwörter leer oder ungleich');return}store(LS.pw,hash(a));closeSheet();toast('Passwort geändert (nur auf diesem Gerät)')},
+ wipe:async()=>{if(!(await ask('Alle Daten auf diesem Gerät löschen?','Verbindung, Topics und lokale Kopien. Die Melderliste am Server bleibt.','Löschen',true)))return;try{for(const k of Object.values(LS))localStorage.removeItem(k)}catch(e){}location.hash='';location.reload()}
+};
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el)return;const f=A[el.dataset.a];if(f){e.preventDefault();f(el.dataset.v,el)}});
+document.addEventListener('input',e=>{if(e.target.id==='aq'){aq=e.target.value;live('chips')}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.target.id==='saM')A.saSet();if(e.target.id==='spM'||e.target.id==='spN')A.spAdd()}});
+
+function applyTheme(){const t=load(LS.theme,'auto');if(t==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=t}
+applyTheme();
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();connect();
+}
+</script>
+</body>
+</html>
