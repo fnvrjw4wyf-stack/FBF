@@ -1,6 +1,6 @@
 {
-  "name": "FBF Panel",
-  "short_name": "FBF Panel",
+  "name": "FBF Connect",
+  "short_name": "FBF Connect",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>FBF Panel</title>
+<title>FBF Connect</title>
 <meta name="claude:search" content="Fernsteuerung für ein Übungs-Feuerwehrbedienfeld über MQTT. Man sieht das Bedienfeld mit LEDs, Tasten und LCD als Grafik, löst Melderalarme aus, setzt Störungen und Abschaltungen und steuert Sirenen und Lichter. Rot-dunkles Leitstellen-Design, ähnlich einer Brandmeldezentralen-Simulation. Mit Melderliste, Übungsabläufen, Einstellungen und Entwicklermenü.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="FBF Panel">
+<meta name="apple-mobile-web-app-title" content="FBF Connect">
 <meta name="theme-color" content="#161615">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
@@ -63,7 +63,7 @@ h2{font-size:15px;margin:22px 2px 8px;color:var(--mut);font-weight:700}
 </style>
 <header>
   <button class="hb off" id="back" data-a="back" aria-label="Zurück"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <div class="tt"><div id="crumb">Übungs-Feuerwehrbedienfeld</div><h1 id="title">FBF Panel</h1></div>
+  <div class="tt"><div id="crumb">Übungs-Feuerwehrbedienfeld</div><h1 id="title">FBF Connect</h1></div>
   <button id="stat" data-a="nav" data-v="set" aria-label="Verbindung"><span><i class="d" id="dSrv"></i><b id="tSrv">Demo</b></span><span><i class="d" id="dFbf"></i>FBF</span></button>
 </header>
 
@@ -187,7 +187,7 @@ table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
-const VERSION='1.0.0';
+const VERSION='1.0.1';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -226,7 +226,7 @@ const SAMPLE_M=[{g:'1001',m:'01',n:'Eingang EG'},{g:'1001',m:'02',n:'Stiegenhaus
 const SAMPLE_SZ=[{id:'a1',name:'Brand Lager mit Ausbreitung',steps:[{d:0,m:'1007/03'},{d:60,m:'1007/04'},{d:120,m:'1001/02'}]}];
 const SAMPLE_P=[{id:'s1',name:'Sirene innen',typ:'Sirene'},{id:'s2',name:'Sirene außen',typ:'Sirene'},{id:'b1',name:'Blitzleuchte',typ:'Licht'}];
 
-let conn=Object.assign({host:'',port:8084,path:'/mqtt',tls:true,username:'',password:'',clientId:'fbfpanel-'+Math.random().toString(16).slice(2,8)},load(LS.conn,{}));
+let conn=Object.assign({host:'',port:8084,path:'/mqtt',tls:true,username:'',password:'',clientId:'fbfconnect-'+Math.random().toString(16).slice(2,8)},load(LS.conn,{}));
 let melder=load(LS.mel,null)||clone(SAMPLE_M),szen=load(LS.sz,null)||clone(SAMPLE_SZ),peri=load(LS.per,null)||clone(SAMPLE_P);
 let V={},client=null,status='demo',logL=[],view='home',alarmSince=null,sel=new Set(),saTab='ab',run=null,devOk=false,simNet=load(LS.sim,false),draft=null;
 
@@ -328,9 +328,8 @@ function simLcd(){
  if(S.mode==='a'&&!S.al.length)return['FBF Betrieb',`A${p2(S.al.length)} st${p2(S.st.length)} ab${p2(S.ab.length)}`];
  const L={a:S.al,ab:S.ab,st:S.st}[S.mode];
  if(!L.length)return[S.mode==='ab'?'Keine Abschalt.':'Keine Stoerung',''];
- const i=S.sc%L.length,m=L[i],tag={a:'A',ab:'ab',st:'st'}[S.mode];
- const nm=(mname(m)||'Gruppe '+m.split('/')[0]).replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
- return[(tag.padEnd(3)+m.padEnd(8)).slice(0,11)+p2(i+1)+'/'+p2(L.length),nm.slice(0,16)]}
+ const i=S.sc%L.length;
+ return[L[i],L.length>1?L[(i+1)%L.length]:'']}
 function simOut(){
  const on=P.on,off=P.off,L=S.lamp;
  simEmit(T.led_be,on);simEmit(T.led_al,L||S.al.length?on:off);simEmit(T.led_sa,L||S.st.length||S.ab.length?on:off);
@@ -340,7 +339,7 @@ function simOut(){
 }
 
 /* ---------- Navigation ---------- */
-const VIEWS={},LIVE={},TITLES={home:['Übungs-Feuerwehrbedienfeld','FBF Panel'],fbf:['FBF Panel','Zustandsanzeige'],alarm:['FBF Panel','Alarm auslösen'],sa:['FBF Panel','Störung & Abschaltung'],mel:['FBF Panel','Melderliste'],peri:['FBF Panel','Peripherie'],set:['FBF Panel','Einstellungen'],dev:['Einstellungen','Entwicklermenü']};
+const VIEWS={},LIVE={},TITLES={home:['Übungs-Feuerwehrbedienfeld','FBF Connect'],fbf:['FBF Connect','Zustandsanzeige'],alarm:['FBF Connect','Alarm auslösen'],sa:['FBF Connect','Störung & Abschaltung'],mel:['FBF Connect','Melderliste'],peri:['FBF Connect','Peripherie'],set:['FBF Connect','Einstellungen'],dev:['Einstellungen','Entwicklermenü']};
 function go(v){if(location.hash.slice(1)===v)render();else location.hash=v}
 addEventListener('hashchange',()=>render());
 function render(){
@@ -374,7 +373,7 @@ setInterval(()=>{if(alarmSince)live('clock')},1000);
 VIEWS.fbf=()=>`<div class="fbfw" data-live="fbf"></div>
 <p class="hint" style="text-align:center">Tippen auf die schwarzen Tasten oder Scroll/Absch/Stör drückt die Taste am echten FBF.</p>
 <h2>Anstehende Meldungen</h2><div data-live="msgs"></div>`;
-LIVE.fbf=()=>{const L=k=>`<span class="led ${led(k)}" style="--lc:${{led_be:'#3cff6b',led_al:'#ff2a2a',led_sa:'#ffd21f',led_bf:'#3cff6b',led_la:'#3cff6b'}[k]}"></span>`;
+LIVE.fbf=()=>{const L=k=>`<span class="led ${led(k)}" style="--lc:${{led_be:'#3cff6b',led_al:'#ff2a2a',led_sa:'#ff8a00',led_bf:'#ff8a00',led_la:'#ff8a00'}[k]}"></span>`;
  const z1=String(V[T.lcd1]??'').padEnd(16).slice(0,16),z2=String(V[T.lcd2]??'').padEnd(16).slice(0,16);
  return`<div class="fbf"><i class="lock"></i><div class="fp"><h3>FEUERWEHR-BEDIENFELD</h3><div class="fg">
  <div class="fc">${L('led_be')}<span class="t">Betrieb</span></div><div class="fc"><span class="t">Rückstellung<br>Sirenen</span><button class="kb" data-a="key" data-v="btn_sr" aria-label="Rückstellung Sirenen"></button></div>
@@ -455,7 +454,7 @@ VIEWS.set=()=>`<h2>Verbindung zum MQTT-Server</h2><div class="card">
 <h2>Feuerwehrbedienfeld (Raspberry Pi)</h2><div data-live="pinfo"></div>
 <h2>Darstellung</h2><div class="seg" style="grid-template-columns:1fr 1fr 1fr">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,l])=>`<button data-a="theme" data-v="${k}" class="${(load(LS.theme,'auto'))===k?'on':''}">${l}</button>`).join('')}</div>
 <h2>Entwicklung</h2><div class="list"><div class="li" data-a="devOpen" style="cursor:pointer">${ico('code')}<div class="grow"><b>Entwicklermenü</b><small>WLAN des Pi, Topics, Simulator, Monitor – mit Passwort</small></div><svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><path d="M9 5l7 7-7 7"/></svg></div></div>
-<p class="hint" style="text-align:center;margin-top:20px">FBF Panel ${VERSION}</p>`;
+<p class="hint" style="text-align:center;margin-top:20px">FBF Connect ${VERSION}</p>`;
 LIVE.conn=()=>`<div class="row" style="margin-bottom:12px"><i class="d ${({ok:'ok',busy:'busy',err:'err',demo:'demo'})[status]||''}"></i><b>${({demo:'Demo-Modus (nicht verbunden)',ok:'Verbunden',busy:'Verbinde …',err:'Fehler – siehe Protokoll im Entwicklermenü',off:'Offline'})[status]}</b></div>`;
 LIVE.pinfo=()=>`<div class="list"><div class="li"><i class="d ${piOnline()?'ok':'err'}"></i><div class="grow"><b>${piOnline()?'Online':'Keine Verbindung'}</b><small>WLAN: ${esc(V[T.e_ssid]||'–')} · IP: ${esc(V[T.e_ip]||'–')}</small></div></div></div>`;
 

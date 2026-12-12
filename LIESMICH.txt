@@ -1,4 +1,4 @@
-FBF PANEL 1.0.0 - Fernsteuerung für das Übungs-Feuerwehrbedienfeld
+FBF CONNECT 1.0.1 - Fernsteuerung für das Übungs-Feuerwehrbedienfeld
 ==================================================================
 
 Hochladen (z. B. GitHub Pages): index.html, sw.js, manifest.webmanifest, icon.png
@@ -9,4 +9,4 @@ Entwicklermenü: Einstellungen -> Entwicklermenü, Standard-Passwort 122 (bitte 
 
 Ohne Verbindung läuft die App im Demo-Modus mit eingebautem Übungs-FBF.
 
-Alles Weitere: FBF-Panel-Inbetriebnahme.pdf und FBF-Panel-Bedienungsanleitung.pdf
+Alles Weitere: FBF-Connect-Inbetriebnahme.pdf und FBF-Connect-Bedienungsanleitung.pdf
