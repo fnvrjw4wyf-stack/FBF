@@ -188,7 +188,7 @@ table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
-const VERSION='1.0.5';
+const VERSION='1.0.6';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -306,9 +306,13 @@ function publish(t,p,retain=false){
  return true}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 /* EMQX Serverless erlaubt höchstens 10 Nachrichten pro Sekunde und Gerät: Warteschlange mit ca. 8 pro Sekunde */
-const Q=[];let qT=null,simLast={};
-function mqSend(t,p,o){Q.push([t,p,o]);if(!qT)qDrain()}
-function qDrain(){const x=Q.shift();if(!x){qT=null;return}if(client&&client.connected)client.publish(x[0],x[1],x[2]);qT=setTimeout(qDrain,120)}
+const Q=[],sentTs=[];let qT=null,simLast={};
+function mqSend(t,p,o){Q.push([t,p,o]);qDrain()}
+/* höchstens 8 Nachrichten je Sekunde; sendet sofort, solange Luft ist (funktioniert auch, wenn der Browser das Fenster im Hintergrund bremst) */
+function serverClear(){const ks=['led_be','led_al','led_sa','led_bf','led_la','lcd1','lcd2','a_list','s_list','ab_list','e_ip','e_ssid'];
+ for(const k of ks)mqSend(T[k],'',{retain:true});for(const d of peri)mqSend(fill(T.p_st,d.id),'',{retain:true});mqSend(T.e_on,P.off,{retain:true});simLast={};log('Zustände am Server gelöscht ('+(ks.length+peri.length+1)+' Topics)')}
+function qWait(){return new Promise(r=>{const c=()=>{if(!Q.length&&!qT)setTimeout(r,400);else setTimeout(c,100)};c()})}
+function qDrain(){clearTimeout(qT);qT=null;const now=Date.now();while(sentTs.length&&now-sentTs[0]>=1000)sentTs.shift();while(Q.length&&sentTs.length<8){const x=Q.shift();if(client&&client.connected)client.publish(x[0],x[1],x[2]);sentTs.push(now)}if(Q.length)qT=setTimeout(qDrain,Math.max(50,1010-(now-sentTs[0])))}
 function saveCfg(k,arr,lsk){store(lsk,arr);if(!demo()&&client&&client.connected)publish(T[k],JSON.stringify(arr),true);else if(!demo())toast('Nicht verbunden – nur auf diesem Gerät gespeichert')}
 
 /* ---------- Simulator (Demo / Test ohne echtes FBF) ---------- */
@@ -480,6 +484,7 @@ VIEWS.dev=()=>`<div class="banner warn">${ico('warn')}<span>Änderungen hier kö
 <p class="hint" style="margin-bottom:0">Wird als <code>{"ssid":"…","psk":"…"}</code> an <code>${esc(T.e_wlan)}</code> gesendet (ohne Speichern am Server). Bei falschen Daten ist der Pi danach nicht mehr erreichbar.</p></div>
 <h2>Pi</h2><div class="bt" style="margin-top:0"><button class="btn" data-a="reboot">Pi neu starten</button><button class="btn" data-a="allReset">Übung komplett zurücksetzen</button></div>
 <h2>Simulator</h2><div class="card"><div class="row"><div class="grow"><b>Simulator übers Netz</b><br><small style="color:var(--mut)">Dieses Gerät spielt das FBF und reagiert auf Tasten und Befehle von <b>allen</b> Geräten. Nur auf <b>einem</b> Gerät einschalten und nur, wenn das echte FBF aus ist.</small></div><button class="sw ${simNet?'on':''}" data-a="simNet" aria-label="Simulator übers Netz"></button></div></div>
+<div class="bt"><button class="btn" data-a="clearSrv">Zustände am Server löschen</button></div>
 <h2>Topics & Payloads</h2><p class="hint">Hier passt ihr die Adressen an euer Python-Skript an. <code>{id}</code> wird durch die Geräte-ID ersetzt.</p>
 <div class="card"><table class="top"><tbody>${Object.keys(T0).map(k=>`<tr><td>${esc(TL[k])}</td><td><input data-tk="${k}" value="${esc(T[k])}" autocapitalize="off" autocorrect="off" spellcheck="false"></td></tr>`).join('')}
 <tr><td>Payload Taste gedrückt</td><td><input data-pk="press" value="${esc(P.press)}"></td></tr><tr><td>Payload EIN / LED an</td><td><input data-pk="on" value="${esc(P.on)}"></td></tr><tr><td>Payload AUS / LED aus</td><td><input data-pk="off" value="${esc(P.off)}"></td></tr><tr><td>Payload LED blinkt</td><td><input data-pk="blink" value="${esc(P.blink)}"></td></tr></tbody></table>
@@ -564,7 +569,12 @@ const A={
  reboot:async()=>{if(await ask('Pi neu starten?','Das FBF ist etwa eine Minute nicht erreichbar.','Neu starten',true))publish(T.e_rb,P.press)},
  allReset:async()=>{if(!(await ask('Übung komplett zurücksetzen?','Alle Alarme werden rückgestellt, alle Störungen und Abschaltungen aufgehoben.','Zurücksetzen',true)))return;
   for(const m of absch())publish(T.ab_off,m);for(const m of stoer())publish(T.s_off,m);publish(T.btn_r,P.press);toast('Übung zurückgesetzt')},
- simNet:async()=>{if(!simNet&&!(await ask('Simulator übers Netz einschalten?','Nur verwenden, wenn das echte FBF aus ist.','Einschalten',true)))return;simNet=!simNet;store(LS.sim,simNet);if(!demo())connect();else render();toast(simNet?'Dieses Gerät spielt jetzt das FBF':'Simulator aus')},
+ simNet:async()=>{if(!simNet&&!(await ask('Simulator übers Netz einschalten?','Nur verwenden, wenn das echte FBF aus ist.','Einschalten',true)))return;
+  if(simNet&&!demo()&&client&&client.connected){toast('Simulator räumt auf …');serverClear();await qWait()}
+  simNet=!simNet;store(LS.sim,simNet);if(!demo())connect();else render();toast(simNet?'Dieses Gerät spielt jetzt das FBF':'Simulator aus, Zustände am Server gelöscht')},
+ clearSrv:async()=>{if(demo()||!client||!client.connected){toast('Nur mit Verbindung zum Server möglich');return}
+  if(!(await ask('Zustände am Server löschen?','LEDs, LCD, Listen, WLAN-Name und IP werden gelöscht, „Pi online“ wird auf 0 gesetzt. Läuft der echte Pi, sendet er seine Werte danach neu. Melderliste und Abläufe bleiben erhalten.','Löschen',true)))return;
+  serverClear();await qWait();toast('Zustände am Server gelöscht')},
  topSave:()=>{for(const el of $$('[data-tk]'))T[el.dataset.tk]=el.value.trim()||T0[el.dataset.tk];for(const el of $$('[data-pk]'))P[el.dataset.pk]=el.value.trim();store(LS.top,T);store(LS.pay,P);toast('Gespeichert – verbinde neu');connect();go('dev')},
  topReset:async()=>{if(!(await ask('Alle Topics auf Standard zurücksetzen?','','Zurücksetzen',true)))return;T=clone(T0);P=clone(P0);store(LS.top,T);store(LS.pay,P);connect();go('dev')},
  topIO:()=>ioSheet('Topics & Payloads',JSON.stringify({topics:T,payloads:P},null,1),o=>{if(!o.topics){toast('Format passt nicht');return false}T=Object.assign({},T0,o.topics);P=Object.assign({},P0,o.payloads||{});store(LS.top,T);store(LS.pay,P);connect()}),

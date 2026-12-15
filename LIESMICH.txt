@@ -1,4 +1,4 @@
-FBF CONNECT 1.0.5 - Fernsteuerung für das Übungs-Feuerwehrbedienfeld
+FBF CONNECT 1.0.6 - Fernsteuerung für das Übungs-Feuerwehrbedienfeld
 ==================================================================
 
 Hochladen (z. B. GitHub Pages): index.html, sw.js, manifest.webmanifest, icon.png
