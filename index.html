@@ -187,7 +187,7 @@ table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
-const VERSION='1.0.1';
+const VERSION='1.0.3';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -239,8 +239,9 @@ const mname=id=>(melder.find(x=>mid(x)===id)||{}).n||'';
 function list(t){const v=V[t];if(v==null||v==='')return[];if(String(v).trim().startsWith('['))try{return JSON.parse(v).map(String)}catch(e){}return String(v).split(/[,;\s]+/).filter(Boolean)}
 const alarms=()=>list(T.a_list),stoer=()=>list(T.s_list),absch=()=>list(T.ab_list);
 const blocked=m=>{const a=absch();return a.includes(m)||a.includes(m.split('/')[0])};
-function led(key){const v=String(V[T[key]]??'').trim().toLowerCase();if(v===String(P.blink).toLowerCase()||['blink','b'].includes(v))return'blink';if(v===String(P.on).toLowerCase()||['1','on','true','an','ein'].includes(v))return'on';return''}
-const piOnline=()=>['1','online','on','true'].includes(String(V[T.e_on]??'').toLowerCase());
+const clean=v=>String(v??'').trim().replace(/^["']+|["']+$/g,'').trim().toLowerCase();
+function led(key){const v=clean(V[T[key]]);if(v===String(P.blink).toLowerCase()||['blink','b'].includes(v))return'blink';if(v===String(P.on).toLowerCase()||['1','on','true','an','ein'].includes(v))return'on';return''}
+const piOnline=()=>['1','online','on','true','an','ein','yes','ja'].includes(clean(V[T.e_on]));
 
 function log(s){logL.unshift(new Date().toLocaleTimeString('de-AT')+'  '+s);logL.length=Math.min(logL.length,150);live('log')}
 let tT;function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('show'),2200)}
@@ -456,7 +457,7 @@ VIEWS.set=()=>`<h2>Verbindung zum MQTT-Server</h2><div class="card">
 <h2>Entwicklung</h2><div class="list"><div class="li" data-a="devOpen" style="cursor:pointer">${ico('code')}<div class="grow"><b>Entwicklermenü</b><small>WLAN des Pi, Topics, Simulator, Monitor – mit Passwort</small></div><svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><path d="M9 5l7 7-7 7"/></svg></div></div>
 <p class="hint" style="text-align:center;margin-top:20px">FBF Connect ${VERSION}</p>`;
 LIVE.conn=()=>`<div class="row" style="margin-bottom:12px"><i class="d ${({ok:'ok',busy:'busy',err:'err',demo:'demo'})[status]||''}"></i><b>${({demo:'Demo-Modus (nicht verbunden)',ok:'Verbunden',busy:'Verbinde …',err:'Fehler – siehe Protokoll im Entwicklermenü',off:'Offline'})[status]}</b></div>`;
-LIVE.pinfo=()=>`<div class="list"><div class="li"><i class="d ${piOnline()?'ok':'err'}"></i><div class="grow"><b>${piOnline()?'Online':'Keine Verbindung'}</b><small>WLAN: ${esc(V[T.e_ssid]||'–')} · IP: ${esc(V[T.e_ip]||'–')}</small></div></div></div>`;
+LIVE.pinfo=()=>`<div class="list"><div class="li"><i class="d ${piOnline()?'ok':'err'}"></i><div class="grow"><b>${piOnline()?'Online':'Keine Verbindung'}</b><small>WLAN: ${esc(String(V[T.e_ssid]??'').trim()||'–')} · IP: ${esc(String(V[T.e_ip]??'').trim()||'–')}</small><small style="display:block">Meldung auf <code>${esc(T.e_on)}</code>: ${V[T.e_on]===undefined?'noch keine empfangen':'<code>'+esc(JSON.stringify(V[T.e_on]))+'</code>'}</small></div></div></div>`;
 
 /* ---------- Entwicklermenü ---------- */
 VIEWS.dev=()=>`<div class="banner warn">${ico('warn')}<span>Änderungen hier können die Verbindung zum FBF trennen. Nur wenn ihr wisst, was ihr tut.</span></div>
