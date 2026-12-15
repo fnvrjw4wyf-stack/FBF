@@ -123,7 +123,8 @@ h2{font-size:15px;margin:22px 2px 8px;color:var(--mut);font-weight:700}
 .fk button:active{transform:translateY(2px);box-shadow:none}
 .fk .sc{background:#b3121b;color:#fff}.fk .ye{background:#f1b31c;color:#111}
 .txt{display:flex;justify-content:flex-end;padding-right:22px;margin-top:2px}
-.txt span{border:1.5px solid #444;border-top:0;width:150px;text-align:center;font-size:10px;padding-top:0;height:9px;line-height:16px}
+.txt span{position:relative;border:1.5px solid #444;border-top:0;width:150px;height:8px;margin-bottom:6px}
+.txt span::after{content:"TEXT";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);background:#eceeed;padding:0 4px;font-size:10px;line-height:11px;color:#111}
 .mlist{display:flex;flex-direction:column;gap:6px}
 .mi{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--tile);border:1px solid var(--line)}
 .mi .tg{flex:none;min-width:34px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12.5px;font-weight:800;color:#fff;background:var(--red)}
@@ -187,7 +188,7 @@ table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
-const VERSION='1.0.3';
+const VERSION='1.0.4';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -228,9 +229,10 @@ const SAMPLE_P=[{id:'s1',name:'Sirene innen',typ:'Sirene'},{id:'s2',name:'Sirene
 
 let conn=Object.assign({host:'',port:8084,path:'/mqtt',tls:true,username:'',password:'',clientId:'fbfconnect-'+Math.random().toString(16).slice(2,8)},load(LS.conn,{}));
 let melder=load(LS.mel,null)||clone(SAMPLE_M),szen=load(LS.sz,null)||clone(SAMPLE_SZ),peri=load(LS.per,null)||clone(SAMPLE_P);
-let V={},client=null,status='demo',logL=[],view='home',alarmSince=null,sel=new Set(),saTab='ab',run=null,devOk=false,simNet=load(LS.sim,false),draft=null;
+let lastUrl='',V={},client=null,status='demo',logL=[],view='home',alarmSince=null,sel=new Set(),saTab='ab',run=null,devOk=false,simNet=load(LS.sim,false),draft=null;
 
 const demo=()=>!conn.host;
+const cleanHost=s=>String(s||'').trim().replace(/^[a-z]+:\/\//i,'').replace(/[:/].*$/,'');
 const fill=(tpl,id)=>tpl.replace('{id}',id);
 function matchId(tpl,t){const i=tpl.indexOf('{id}');if(i<0)return null;const a=tpl.slice(0,i),b=tpl.slice(i+4);if(t.startsWith(a)&&t.endsWith(b)&&t.length>a.length+b.length){const id=t.slice(a.length,t.length-b.length);return id.includes('/')?null:id}return null}
 function norm(s){s=String(s||'').trim().replace(/\s+/g,'');let m=s.match(/^(\d{1,5})\/(\d{1,3})$/);if(m)return m[1]+'/'+m[2].padStart(2,'0');m=s.match(/^(\d{1,5})$/);return m?m[1]:null}
@@ -264,7 +266,9 @@ const IC={
 const ico=n=>`<svg class="i" viewBox="0 0 24 24">${IC[n]||''}</svg>`;
 
 /* ---------- MQTT ---------- */
-function subTopics(){const s=new Set();for(const k of Object.keys(T)){if(/^(led_|lcd|e_on|e_ip|e_ssid|cfg_)/.test(k)||/_list$/.test(k))s.add(T[k])}s.add(T.p_st.replace('{id}','+'));return[...s]}
+function subTopics(){const s=new Set();for(const k of Object.keys(T)){if(/^(led_|lcd|e_on|e_ip|e_ssid|cfg_)/.test(k)||/_list$/.test(k))s.add(T[k])}s.add(T.p_st.replace('{id}','+'));if(simNet){for(const k of CMDK)s.add(T[k]);s.add(T.p_cmd.replace('{id}','+'))}return[...s]}
+const CMDK=['btn_sr','btn_ak','btn_l','btn_r','btn_s','btn_ab','btn_st','a_m','a_la','ab_on','ab_off','s_on','s_off','e_wlan','e_rb'];
+const isCmd=t=>CMDK.some(k=>T[k]===t)||matchId(T.p_cmd,t)!=null;
 function setStatus(s,msg){status=s;const d=$('#dSrv');d.className='d '+({ok:'ok',busy:'busy',err:'err',demo:'demo'}[s]||'');$('#tSrv').textContent={demo:'Demo',ok:'Online',busy:'Verbinde',err:'Fehler',off:'Offline'}[s];if(msg)log('! '+msg);live('conn')}
 function connect(){
  if(client){try{client.end(true)}catch(e){}client=null}
@@ -272,8 +276,8 @@ function connect(){
  if(demo()){setStatus('demo');simInit();render();return}
  if(typeof mqtt==='undefined'){setStatus('err','MQTT-Bibliothek nicht geladen (Internet?)');render();return}
  const p=conn.path?(conn.path.startsWith('/')?conn.path:'/'+conn.path):'';
- const url=`${conn.tls?'wss':'ws'}://${conn.host.trim()}:${conn.port}${p}`;
- setStatus('busy');log('Verbinde mit '+url);
+ const url=`${conn.tls?'wss':'ws'}://${cleanHost(conn.host)}:${conn.port}${p}`;
+ lastUrl=url;setStatus('busy');log('Verbinde mit '+url);
  try{client=mqtt.connect(url,{clientId:conn.clientId,username:conn.username||undefined,password:conn.password||undefined,clean:true,keepalive:30,reconnectPeriod:4000,connectTimeout:10000})}catch(e){setStatus('err',e.message);return}
  client.on('connect',()=>{setStatus('ok');log('Verbunden');client.subscribe(subTopics(),{qos:0},e=>{if(e)log('! Abonnieren fehlgeschlagen')});if(simNet)simInit();
   setTimeout(()=>{if(!client||!client.connected)return;[['cfg_m',melder],['cfg_sz',szen],['cfg_p',peri]].forEach(([k,a])=>{if(V[T[k]]===undefined){log('Server hat noch keine '+TL[k]+' – lade lokale Liste hoch');publish(T[k],JSON.stringify(a),true)}})},4000)});
@@ -288,6 +292,7 @@ function onMsg(t,p){
  const cfg=(k,set)=>{if(t!==T[k])return;try{const a=JSON.parse(p);if(Array.isArray(a))set(a)}catch(e){}};
  cfg('cfg_m',a=>{melder=a;store(LS.mel,a)});cfg('cfg_sz',a=>{szen=a;store(LS.sz,a)});cfg('cfg_p',a=>{peri=a;store(LS.per,a)});
  if(t===T.a_list){const n=alarms().length;if(n&&!alarmSince)alarmSince=Date.now();if(!n)alarmSince=null}
+ if(simNet&&!demo()&&isCmd(t))simHandle(t,p);
  liveAll();
 }
 function publish(t,p,retain=false){
@@ -295,7 +300,7 @@ function publish(t,p,retain=false){
  if(demo()){log('⇢ (Demo) '+t+' = '+p);simHandle(t,p);if(retain&&t.startsWith('cfg'))V[t]=p;return true}
  if(!client||!client.connected){toast('Nicht verbunden');return false}
  client.publish(t,p,{qos:0,retain});log('⇢ '+t+' = '+(p.length>80?p.slice(0,80)+'…':p));
- if(simNet)simHandle(t,p);
+ 
  return true}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function saveCfg(k,arr,lsk){store(lsk,arr);if(!demo()&&client&&client.connected)publish(T[k],JSON.stringify(arr),true);else if(!demo())toast('Nicht verbunden – nur auf diesem Gerät gespeichert')}
@@ -382,7 +387,7 @@ LIVE.fbf=()=>{const L=k=>`<span class="led ${led(k)}" style="--lc:${{led_be:'#3c
  <div class="fc">${L('led_sa')}<span class="t">Störung,<br>Abschaltung</span></div><div class="fc"><span class="t">Lampentest<br>FBF</span><button class="kb" data-a="key" data-v="btn_l" aria-label="Lampentest"></button></div>
  <div class="fc split last"><div>${L('led_bf')}<span class="t" style="font-size:12px">Brandfallsteuerung<br>angesteuert</span></div><div>${L('led_la')}<span class="t" style="font-size:12px">Löschanlage<br>ausgelöst</span></div></div><div class="fc last"><span class="t">Rückstellung<br>BMZ</span><button class="kb cov" data-a="key" data-v="btn_r" aria-label="Rückstellung BMZ"></button></div>
  </div><div class="lcdb"><small>Zustandssumme</small><div class="lcd">${esc(z1)}\n${esc(z2)}</div></div>
- <div class="fk"><button class="sc" data-a="key" data-v="btn_s">Scroll</button><button class="ye" data-a="key" data-v="btn_ab">Absch</button><button class="ye" data-a="key" data-v="btn_st">Stör</button></div><div class="txt"><span>TEXT</span></div></div></div>`};
+ <div class="fk"><button class="sc" data-a="key" data-v="btn_s">Scroll</button><button class="ye" data-a="key" data-v="btn_ab">Absch</button><button class="ye" data-a="key" data-v="btn_st">Stör</button></div><div class="txt"><span></span></div></div></div>`};
 LIVE.msgs=()=>{const it=(tg,m)=>`<div class="mi"><span class="tg ${tg}">${tg==='al'?'A':tg}</span><div class="grow"><b>${esc(m)}</b><small>${esc(mname(m)||(m.includes('/')?'':'ganze Meldergruppe'))}</small></div></div>`;
  const h=alarms().map(m=>it('al',m)).join('')+stoer().map(m=>it('st',m)).join('')+absch().map(m=>it('ab',m)).join('');
  return h?`<div class="mlist">${h}</div>`:`<div class="list"><div class="empty">Keine Alarme, Störungen oder Abschaltungen.</div></div>`};
@@ -456,7 +461,7 @@ VIEWS.set=()=>`<h2>Verbindung zum MQTT-Server</h2><div class="card">
 <h2>Darstellung</h2><div class="seg" style="grid-template-columns:1fr 1fr 1fr">${[['auto','Automatisch'],['light','Hell'],['dark','Dunkel']].map(([k,l])=>`<button data-a="theme" data-v="${k}" class="${(load(LS.theme,'auto'))===k?'on':''}">${l}</button>`).join('')}</div>
 <h2>Entwicklung</h2><div class="list"><div class="li" data-a="devOpen" style="cursor:pointer">${ico('code')}<div class="grow"><b>Entwicklermenü</b><small>WLAN des Pi, Topics, Simulator, Monitor – mit Passwort</small></div><svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><path d="M9 5l7 7-7 7"/></svg></div></div>
 <p class="hint" style="text-align:center;margin-top:20px">FBF Connect ${VERSION}</p>`;
-LIVE.conn=()=>`<div class="row" style="margin-bottom:12px"><i class="d ${({ok:'ok',busy:'busy',err:'err',demo:'demo'})[status]||''}"></i><b>${({demo:'Demo-Modus (nicht verbunden)',ok:'Verbunden',busy:'Verbinde …',err:'Fehler – siehe Protokoll im Entwicklermenü',off:'Offline'})[status]}</b></div>`;
+LIVE.conn=()=>`<div class="row" style="margin-bottom:12px"><i class="d ${({ok:'ok',busy:'busy',err:'err',demo:'demo'})[status]||''}"></i><b>${({demo:'Demo-Modus (nicht verbunden)',ok:'Verbunden',busy:'Verbinde …',err:'Fehler – siehe Protokoll im Entwicklermenü',off:'Offline'})[status]}</b></div>${!demo()&&lastUrl?`<p class="hint" style="margin-top:-6px">Adresse: <code style="overflow-wrap:anywhere">${esc(lastUrl)}</code></p>`:''}`;
 LIVE.pinfo=()=>`<div class="list"><div class="li"><i class="d ${piOnline()?'ok':'err'}"></i><div class="grow"><b>${piOnline()?'Online':'Keine Verbindung'}</b><small>WLAN: ${esc(String(V[T.e_ssid]??'').trim()||'–')} · IP: ${esc(String(V[T.e_ip]??'').trim()||'–')}</small><small style="display:block">Meldung auf <code>${esc(T.e_on)}</code>: ${V[T.e_on]===undefined?'noch keine empfangen':'<code>'+esc(JSON.stringify(V[T.e_on]))+'</code>'}</small></div></div></div>`;
 
 /* ---------- Entwicklermenü ---------- */
@@ -468,7 +473,7 @@ VIEWS.dev=()=>`<div class="banner warn">${ico('warn')}<span>Änderungen hier kö
 <button class="btn red" style="width:100%" data-a="wlan">${ico('wifi')}An FBF senden</button>
 <p class="hint" style="margin-bottom:0">Wird als <code>{"ssid":"…","psk":"…"}</code> an <code>${esc(T.e_wlan)}</code> gesendet (ohne Speichern am Server). Bei falschen Daten ist der Pi danach nicht mehr erreichbar.</p></div>
 <h2>Pi</h2><div class="bt" style="margin-top:0"><button class="btn" data-a="reboot">Pi neu starten</button><button class="btn" data-a="allReset">Übung komplett zurücksetzen</button></div>
-<h2>Simulator</h2><div class="card"><div class="row"><div class="grow"><b>Simulator übers Netz</b><br><small style="color:var(--mut)">Die App spielt selbst das FBF und antwortet über den Server. Nur zum Testen ohne echten Pi – sonst antworten zwei!</small></div><button class="sw ${simNet?'on':''}" data-a="simNet" aria-label="Simulator übers Netz"></button></div></div>
+<h2>Simulator</h2><div class="card"><div class="row"><div class="grow"><b>Simulator übers Netz</b><br><small style="color:var(--mut)">Dieses Gerät spielt das FBF und reagiert auf Tasten und Befehle von <b>allen</b> Geräten. Nur auf <b>einem</b> Gerät einschalten und nur, wenn das echte FBF aus ist.</small></div><button class="sw ${simNet?'on':''}" data-a="simNet" aria-label="Simulator übers Netz"></button></div></div>
 <h2>Topics & Payloads</h2><p class="hint">Hier passt ihr die Adressen an euer Python-Skript an. <code>{id}</code> wird durch die Geräte-ID ersetzt.</p>
 <div class="card"><table class="top"><tbody>${Object.keys(T0).map(k=>`<tr><td>${esc(TL[k])}</td><td><input data-tk="${k}" value="${esc(T[k])}" autocapitalize="off" autocorrect="off" spellcheck="false"></td></tr>`).join('')}
 <tr><td>Payload Taste gedrückt</td><td><input data-pk="press" value="${esc(P.press)}"></td></tr><tr><td>Payload EIN / LED an</td><td><input data-pk="on" value="${esc(P.on)}"></td></tr><tr><td>Payload AUS / LED aus</td><td><input data-pk="off" value="${esc(P.off)}"></td></tr><tr><td>Payload LED blinkt</td><td><input data-pk="blink" value="${esc(P.blink)}"></td></tr></tbody></table>
@@ -541,7 +546,7 @@ const A={
  periSave:()=>{const name=$('#pN').value.trim(),typ=$('#pT').value,nid=$('#pI').value.trim().toLowerCase();if(!name||!/^[a-z0-9_-]{1,12}$/.test(nid)){toast('Name und Kurz-ID (a–z, 0–9) nötig');return}
   if(draft){Object.assign(peri.find(x=>x.id===draft),{name,typ})}else{if(peri.some(x=>x.id===nid)){toast('ID gibt es schon');return}peri.push({id:nid,name,typ})}saveCfg('cfg_p',peri,LS.per);closeSheet();live('perl')},
  periDel:async()=>{if(!(await ask('Gerät löschen?','','Löschen',true)))return;peri=peri.filter(x=>x.id!==draft);saveCfg('cfg_p',peri,LS.per);closeSheet();live('perl')},
- connSave:()=>{conn={host:$('#cHost').value.trim().replace(/^wss?:\/\//,'').replace(/[:/].*$/,''),port:+$('#cPort').value||8084,path:$('#cPath').value.trim()||'/mqtt',username:$('#cUser').value,password:$('#cPass').value,clientId:$('#cCid').value.trim()||conn.clientId,tls:$('#cTls').checked};store(LS.conn,conn);connect();toast(conn.host?'Verbinde …':'Demo-Modus')},
+ connSave:()=>{conn={host:cleanHost($('#cHost').value),port:+$('#cPort').value||8084,path:$('#cPath').value.trim()||'/mqtt',username:$('#cUser').value,password:$('#cPass').value,clientId:$('#cCid').value.trim()||conn.clientId,tls:$('#cTls').checked};store(LS.conn,conn);connect();toast(conn.host?'Verbinde …':'Demo-Modus');if(conn.host&&conn.port!==8084)setTimeout(()=>ask(`Port ${conn.port} statt 8084?`,'Im Browser funktioniert bei EMQX Serverless nur Port 8084 (WebSocket über TLS). 8883 ist nur für Geräte wie den Pi.','Verstanden'),400)},
  connDemo:()=>{conn.host='';store(LS.conn,conn);connect()},
  theme:v=>{store(LS.theme,v);applyTheme();render()},
  devOpen:()=>{if(devOk){go('dev');return}openSheet(`<h2>Entwicklermenü</h2><label class="fl"><span>Passwort</span><input id="dpw" type="password" autocomplete="off"></label><div class="bt"><button class="btn pri" data-a="devLogin">Öffnen</button><button class="btn" data-a="close">Abbrechen</button></div>`);setTimeout(()=>$('#dpw').focus(),250);$('#dpw').onkeydown=e=>{if(e.key==='Enter')A.devLogin()}},
@@ -553,7 +558,7 @@ const A={
  reboot:async()=>{if(await ask('Pi neu starten?','Das FBF ist etwa eine Minute nicht erreichbar.','Neu starten',true))publish(T.e_rb,P.press)},
  allReset:async()=>{if(!(await ask('Übung komplett zurücksetzen?','Alle Alarme werden rückgestellt, alle Störungen und Abschaltungen aufgehoben.','Zurücksetzen',true)))return;
   for(const m of absch())publish(T.ab_off,m);for(const m of stoer())publish(T.s_off,m);publish(T.btn_r,P.press);toast('Übung zurückgesetzt')},
- simNet:async()=>{if(!simNet&&!(await ask('Simulator übers Netz einschalten?','Nur verwenden, wenn das echte FBF aus ist.','Einschalten',true)))return;simNet=!simNet;store(LS.sim,simNet);if(simNet&&!demo())simInit();render()},
+ simNet:async()=>{if(!simNet&&!(await ask('Simulator übers Netz einschalten?','Nur verwenden, wenn das echte FBF aus ist.','Einschalten',true)))return;simNet=!simNet;store(LS.sim,simNet);if(!demo())connect();else render();toast(simNet?'Dieses Gerät spielt jetzt das FBF':'Simulator aus')},
  topSave:()=>{for(const el of $$('[data-tk]'))T[el.dataset.tk]=el.value.trim()||T0[el.dataset.tk];for(const el of $$('[data-pk]'))P[el.dataset.pk]=el.value.trim();store(LS.top,T);store(LS.pay,P);toast('Gespeichert – verbinde neu');connect();go('dev')},
  topReset:async()=>{if(!(await ask('Alle Topics auf Standard zurücksetzen?','','Zurücksetzen',true)))return;T=clone(T0);P=clone(P0);store(LS.top,T);store(LS.pay,P);connect();go('dev')},
  topIO:()=>ioSheet('Topics & Payloads',JSON.stringify({topics:T,payloads:P},null,1),o=>{if(!o.topics){toast('Format passt nicht');return false}T=Object.assign({},T0,o.topics);P=Object.assign({},P0,o.payloads||{});store(LS.top,T);store(LS.pay,P);connect()}),
@@ -570,6 +575,9 @@ function applyTheme(){const t=load(LS.theme,'auto');if(t==='auto')document.docum
 applyTheme();
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();connect();
+async function checkUpdate(){if(!/^https:/.test(location.protocol)||/claude/.test(location.hostname))return;try{const r=await fetch('index.html?u='+Date.now(),{cache:'no-store'});const m=(await r.text()).match(/const VERSION='([^']+)'/);
+ if(m&&m[1]!==VERSION){const d=document.createElement('div');d.className='banner info';d.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:50;max-width:620px;margin:0 auto';d.innerHTML=`<span class="grow"><b>Neue Version ${esc(m[1])}</b> verfügbar.</span><button class="btn sm pri" onclick="location.reload()">Neu laden</button>`;document.body.appendChild(d)}}catch(e){}}
+setTimeout(checkUpdate,3000);
 }
 </script>
 </body>
