@@ -1,5 +1,5 @@
 // FBF Connect – App für den Start ohne Internet speichern; online immer die neueste Version laden
-const C='fbfconnect-v1.0.4';
+const C='fbfconnect-v1.0.5';
 const FILES=['./','index.html','manifest.webmanifest','icon.png','https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

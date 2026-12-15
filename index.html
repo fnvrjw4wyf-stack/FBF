@@ -188,7 +188,7 @@ table.top input{width:100%;font:14px ui-monospace,Menlo,monospace;padding:9px 10
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
-const VERSION='1.0.4';
+const VERSION='1.0.5';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -266,7 +266,9 @@ const IC={
 const ico=n=>`<svg class="i" viewBox="0 0 24 24">${IC[n]||''}</svg>`;
 
 /* ---------- MQTT ---------- */
-function subTopics(){const s=new Set();for(const k of Object.keys(T)){if(/^(led_|lcd|e_on|e_ip|e_ssid|cfg_)/.test(k)||/_list$/.test(k))s.add(T[k])}s.add(T.p_st.replace('{id}','+'));if(simNet){for(const k of CMDK)s.add(T[k]);s.add(T.p_cmd.replace('{id}','+'))}return[...s]}
+function subTopics(){const need=new Set();for(const k of Object.keys(T)){if(/^(led_|lcd|e_on|e_ip|e_ssid|cfg_)/.test(k)||/_list$/.test(k))need.add(T[k])}need.add(T.p_st);if(simNet){for(const k of CMDK)need.add(T[k]);need.add(T.p_cmd)}
+ /* EMQX Serverless erlaubt höchstens 10 Abos pro Gerät: darum je Hauptbereich ein Platzhalter-Abo (l/#, st/#, cfg/# …) */
+ const s=new Set();for(const t of need){const f=t.split('/')[0];s.add(f&&!/[+#{]/.test(f)?f+'/#':'#')}return s.size>10?['#']:[...s]}
 const CMDK=['btn_sr','btn_ak','btn_l','btn_r','btn_s','btn_ab','btn_st','a_m','a_la','ab_on','ab_off','s_on','s_off','e_wlan','e_rb'];
 const isCmd=t=>CMDK.some(k=>T[k]===t)||matchId(T.p_cmd,t)!=null;
 function setStatus(s,msg){status=s;const d=$('#dSrv');d.className='d '+({ok:'ok',busy:'busy',err:'err',demo:'demo'}[s]||'');$('#tSrv').textContent={demo:'Demo',ok:'Online',busy:'Verbinde',err:'Fehler',off:'Offline'}[s];if(msg)log('! '+msg);live('conn')}
@@ -279,7 +281,7 @@ function connect(){
  const url=`${conn.tls?'wss':'ws'}://${cleanHost(conn.host)}:${conn.port}${p}`;
  lastUrl=url;setStatus('busy');log('Verbinde mit '+url);
  try{client=mqtt.connect(url,{clientId:conn.clientId,username:conn.username||undefined,password:conn.password||undefined,clean:true,keepalive:30,reconnectPeriod:4000,connectTimeout:10000})}catch(e){setStatus('err',e.message);return}
- client.on('connect',()=>{setStatus('ok');log('Verbunden');client.subscribe(subTopics(),{qos:0},e=>{if(e)log('! Abonnieren fehlgeschlagen')});if(simNet)simInit();
+ client.on('connect',()=>{setStatus('ok');log('Verbunden');const st=subTopics();log('Abonniere '+st.join(', '));client.subscribe(st,{qos:0},(e,g)=>{if(e)log('! Abonnieren fehlgeschlagen: '+(e.message||e));(g||[]).forEach(x=>{if(x.qos>=128||(x.reasonCode||0)>=128)log('! Abo vom Server abgelehnt: '+x.topic)})});if(simNet)simInit();
   setTimeout(()=>{if(!client||!client.connected)return;[['cfg_m',melder],['cfg_sz',szen],['cfg_p',peri]].forEach(([k,a])=>{if(V[T[k]]===undefined){log('Server hat noch keine '+TL[k]+' – lade lokale Liste hoch');publish(T[k],JSON.stringify(a),true)}})},4000)});
  client.on('reconnect',()=>setStatus('busy'));
  client.on('offline',()=>setStatus('off'));
@@ -299,16 +301,20 @@ function publish(t,p,retain=false){
  p=String(p??'');
  if(demo()){log('⇢ (Demo) '+t+' = '+p);simHandle(t,p);if(retain&&t.startsWith('cfg'))V[t]=p;return true}
  if(!client||!client.connected){toast('Nicht verbunden');return false}
- client.publish(t,p,{qos:0,retain});log('⇢ '+t+' = '+(p.length>80?p.slice(0,80)+'…':p));
+ mqSend(t,p,{qos:0,retain});log('⇢ '+t+' = '+(p.length>80?p.slice(0,80)+'…':p));
  
  return true}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* EMQX Serverless erlaubt höchstens 10 Nachrichten pro Sekunde und Gerät: Warteschlange mit ca. 8 pro Sekunde */
+const Q=[];let qT=null,simLast={};
+function mqSend(t,p,o){Q.push([t,p,o]);if(!qT)qDrain()}
+function qDrain(){const x=Q.shift();if(!x){qT=null;return}if(client&&client.connected)client.publish(x[0],x[1],x[2]);qT=setTimeout(qDrain,120)}
 function saveCfg(k,arr,lsk){store(lsk,arr);if(!demo()&&client&&client.connected)publish(T[k],JSON.stringify(arr),true);else if(!demo())toast('Nicht verbunden – nur auf diesem Gerät gespeichert')}
 
 /* ---------- Simulator (Demo / Test ohne echtes FBF) ---------- */
 const S={la:false,al:[],st:[],ab:[],sir:false,lamp:false,bfs:false,sc:0,mode:'a',lastAk:0,mt:null,lt:null,bt:null};
-function simEmit(t,p){p=String(p);if(demo()){V[t]=p;onMsg(t,p)}else if(client&&client.connected)client.publish(t,p,{retain:true})}
-function simInit(){Object.assign(S,{la:false,al:[],st:[],ab:[],sir:false,lamp:false,bfs:false,sc:0,mode:'a'});simEmit(T.e_on,'1');simEmit(T.e_ip,'192.168.0.42');simEmit(T.e_ssid,'Uebungs-WLAN');for(const d of peri)simEmit(fill(T.p_st,d.id),P.off);simOut()}
+function simEmit(t,p){p=String(p);if(demo()){V[t]=p;onMsg(t,p)}else if(client&&client.connected){if(simLast[t]===p)return;simLast[t]=p;mqSend(t,p,{retain:true})}}
+function simInit(){simLast={};Object.assign(S,{la:false,al:[],st:[],ab:[],sir:false,lamp:false,bfs:false,sc:0,mode:'a'});simEmit(T.e_on,'1');simEmit(T.e_ip,'192.168.0.42');simEmit(T.e_ssid,'Uebungs-WLAN');for(const d of peri)simEmit(fill(T.p_st,d.id),P.off);simOut()}
 function simHandle(t,p){
  p=String(p).trim();const id=matchId(T.p_cmd,t);
  if(t===T.a_m){const m=norm(p);if(!m||!m.includes('/'))return;if(S.ab.includes(m)||S.ab.includes(m.split('/')[0]))return;if(!S.al.includes(m))S.al.push(m);S.sir=false;S.mode='a';S.sc=0}
